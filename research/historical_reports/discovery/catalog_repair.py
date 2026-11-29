@@ -89,16 +89,16 @@ def apply_catalog_plan(economic_data_dir: Path, plan_path: Path) -> Path:
         plan = list(csv.DictReader(handle))
     if not plan:
         raise ValueError("Catalog update plan is empty.")
-    if any(row.get("safe_to_apply") != "YES" for row in plan):
-        blocked = [row.get("file", "") for row in plan if row.get("safe_to_apply") != "YES"]
-        raise ValueError("Plan contains rows requiring review; no changes applied: " + ", ".join(blocked[:10]))
-    expected_hashes = {row.get("catalog_sha256", "") for row in plan}
+    safe_plan = [row for row in plan if row.get("safe_to_apply") == "YES"]
+    if not safe_plan:
+        raise ValueError("Plan contains no rows safe for automatic application. Review the plan manually.")
+    expected_hashes = {row.get("catalog_sha256", "") for row in safe_plan}
     if len(expected_hashes) != 1 or not next(iter(expected_hashes)):
         raise ValueError("Plan has missing or inconsistent catalog hashes.")
     if sha256_file(catalog_path) != next(iter(expected_hashes)):
         raise ValueError("event_catalog.csv changed since the plan was created. Regenerate the plan.")
 
-    updates = {row["file"]: row for row in plan}
+    updates = {row["file"]: row for row in safe_plan}
     with catalog_path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         fieldnames = reader.fieldnames or []
@@ -132,7 +132,7 @@ def apply_catalog_plan(economic_data_dir: Path, plan_path: Path) -> Path:
     if changed != len(updates):
         raise ValueError(f"Only {changed} of {len(updates)} planned catalog rows were found. No changes applied.")
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     backup_path = catalog_path.with_name(f"{catalog_path.name}.{stamp}.bak")
     backup_path.write_bytes(catalog_path.read_bytes())
 
@@ -163,7 +163,10 @@ def main() -> int:
     print(f"Catalog plan rows: {len(plan)}")
     print(f"Plan: {args.output.resolve()}")
     if args.apply:
+        safe_count = sum(row.get("safe_to_apply") == "YES" for row in plan)
+        review_count = len(plan) - safe_count
         backup = apply_catalog_plan(args.economic_data_dir, args.output)
+        print(f"Applied safe metadata updates: {safe_count}; left for review: {review_count}")
         print(f"Catalog updated. Backup: {backup}")
     else:
         print("Dry run only. Review the plan; pass --apply to update event_catalog.csv.")
