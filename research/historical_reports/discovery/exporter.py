@@ -10,11 +10,11 @@ from typing import Any
 from .models import DiscoveryResult, FileReport
 
 
-def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
-    if not rows:
+def _write_csv(path: Path, rows: list[dict[str, Any]], fieldnames: list[str] | None = None) -> None:
+    if not rows and not fieldnames:
         path.write_text("", encoding="utf-8-sig")
         return
-    fields: list[str] = []
+    fields: list[str] = list(fieldnames or [])
     for row in rows:
         for key in row:
             if key not in fields:
@@ -123,7 +123,11 @@ def export_result(result: DiscoveryResult, output_dir: Path) -> None:
     _write_csv(output_dir / "timestamp_inventory.csv", result.timestamp_inventory_rows)
     _write_csv(output_dir / "event_registry.csv", result.event_registry_rows)
     _write_csv(output_dir / "release_groups.csv", result.release_group_rows)
-    _write_csv(output_dir / "duplicate_candidates.csv", result.duplicate_candidate_rows)
+    _write_csv(output_dir / "duplicate_candidates.csv", result.duplicate_candidate_rows, [
+        "duplicate_candidate_id", "release_timestamp_utc", "currency", "event",
+        "actual", "forecast", "previous", "source_file_count", "source_files",
+        "event_refs", "status",
+    ])
     _write_csv(output_dir / "calendar_context.csv", result.calendar_context_rows)
     _write_csv(output_dir / "value_profile.csv", result.value_profile_rows)
     _write_csv(output_dir / "catalog_comparison.csv", result.catalog_rows)
