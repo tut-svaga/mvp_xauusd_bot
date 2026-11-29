@@ -167,7 +167,7 @@ def build_registry(
 
     for registry_row in event_registry_rows:
         minute_key = registry_row.get("release_minute_utc", "")
-        if minute_key and minute_key in event_counts and registry_row.get("currency") and normalize_name(registry_row.get("event", "")):
+        if minute_key and minute_key in event_counts and registry_row.get("event_class") != "CALENDAR_CONTEXT" and registry_row.get("currency") and normalize_name(registry_row.get("event", "")):
             registry_row["release_group_id"] = group_ids[minute_key]
             registry_row["release_event_count"] = event_counts[minute_key]
             registry_row["is_isolated_release"] = event_counts[minute_key] == 1
