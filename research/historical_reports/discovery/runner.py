@@ -42,6 +42,13 @@ def _analyze(path: Path, root: Path) -> FileReport:
     event_issues, event_names = validate_events(source)
     report.issues.extend(event_issues)
     report.event_names.update(event_names)
+    for field in ("actual", "forecast", "previous"):
+        report.missing_values[field] = sum(
+            not source_record.values.get(field, "").strip()
+            or source_record.values.get(field, "").strip().casefold()
+            in {"-", "—", "–", "n/a", "na", "none", "null", "tba", "tentative"}
+            for source_record in source.records
+        )
     return report
 
 
