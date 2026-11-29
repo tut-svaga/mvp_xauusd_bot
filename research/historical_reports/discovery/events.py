@@ -15,20 +15,35 @@ def validate_events(csv_file: CsvFile) -> tuple[list[Issue], set[str]]:
         name = (values.get("event") or values.get("event_name") or "").strip()
         currency = values.get("currency", "").strip().upper()
         if not name or name.casefold() in MISSING:
-            issues.append(Issue("WARNING", "MISSING_EVENT_NAME", "Event name is empty", csv_file.relative_path, record.row_number, "event"))
+            issues.append(Issue(
+                "WARNING", "MISSING_EVENT_NAME", "Event name is empty",
+                csv_file.relative_path, record.row_number, "event",
+            ))
         else:
             names.add(name)
-        for field in ("actual", "forecast", "previous"):
-            value = values.get(field, "").strip()
-            if value.casefold() in MISSING:
-                issues.append(Issue("INFO", f"MISSING_{field.upper()}", f"{field.title()} value is absent", csv_file.relative_path, record.row_number, field))
-        timestamp = next((values.get(k, "") for k in ("datetime_utc", "datetime_local", "datetime", "date_time") if values.get(k)), "")
+
+        # Actual / Forecast / Previous are often legitimately absent for
+        # speeches, meetings, global events and future calendar rows. Their
+        # completeness is summarized in report_inventory.csv instead of
+        # generating tens of thousands of INFO issue rows.
+        timestamp = next((
+            values.get(k, "") for k in
+            ("datetime_utc", "datetime_local", "datetime", "date_time")
+            if values.get(k)
+        ), "")
         if not timestamp:
             timestamp = f"{values.get('date', '')} {values.get('time', '')}".strip()
-        key = (name.casefold(), currency, timestamp, values.get("actual", "").casefold(),
-               values.get("forecast", "").casefold(), values.get("previous", "").casefold())
+        key = (
+            name.casefold(), currency, timestamp,
+            values.get("actual", "").casefold(),
+            values.get("forecast", "").casefold(),
+            values.get("previous", "").casefold(),
+        )
         if key in seen:
-            issues.append(Issue("WARNING", "DUPLICATE_EVENT_ROW", "Duplicate event row detected", csv_file.relative_path, record.row_number))
+            issues.append(Issue(
+                "WARNING", "DUPLICATE_EVENT_ROW", "Duplicate event row detected",
+                csv_file.relative_path, record.row_number,
+            ))
         else:
             seen.add(key)
     return issues, names
