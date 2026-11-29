@@ -47,6 +47,7 @@ class FileReport:
     event_names: set[str] = field(default_factory=set)
     timestamp_sources: Counter[str] = field(default_factory=Counter)
     timezone_offsets: Counter[str] = field(default_factory=Counter)
+    missing_values: Counter[str] = field(default_factory=Counter)
     first_date: str = ""
     last_date: str = ""
     issues: list[Issue] = field(default_factory=list)
@@ -70,6 +71,7 @@ class DiscoveryResult:
     catalog_rows: list[dict[str, Any]] = field(default_factory=list)
     manifest_rows: list[dict[str, Any]] = field(default_factory=list)
     auxiliary_rows: list[dict[str, Any]] = field(default_factory=list)
+    release_group_rows: list[dict[str, Any]] = field(default_factory=list)
     xau_quote_rows: list[dict[str, Any]] = field(default_factory=list)
     xau_summary: dict[str, Any] | None = None
     cache_summary: dict[str, Any] | None = None
@@ -80,9 +82,11 @@ class DiscoveryResult:
         sources: Counter[str] = Counter()
         severities: Counter[str] = Counter()
         statuses: Counter[str] = Counter()
+        missing_values: Counter[str] = Counter()
         for item in self.files:
             currencies.update(item.currencies)
             sources.update(item.timestamp_sources)
+            missing_values.update(item.missing_values)
             statuses.update([item.status])
             severities.update(issue.severity for issue in item.issues)
         return {
@@ -94,10 +98,19 @@ class DiscoveryResult:
             "categories": len({item.category for item in self.files}),
             "currencies": sorted(currencies),
             "currency_row_counts": dict(sorted(currencies.items())),
+            "currency_policy": {
+                "supported_forex_factory_codes": ["USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD", "CNY"],
+                "special_global_label": "ALL",
+                "per_file_currency_coverage_required": False,
+            },
             "timestamp_source_counts": dict(sorted(sources.items())),
             "rows_with_selected_timestamp": sum(sources.values()),
+            "missing_value_counts": dict(sorted(missing_values.items())),
             "file_status_counts": dict(sorted(statuses.items())),
             "issue_severity_counts": dict(sorted(severities.items())),
+            "warning_count": severities.get("WARNING", 0),
+            "error_count": severities.get("ERROR", 0),
+            "info_count": severities.get("INFO", 0),
             "files_with_warnings": sum(
                 any(issue.severity == "WARNING" for issue in item.issues)
                 for item in self.files
@@ -105,6 +118,8 @@ class DiscoveryResult:
             "files_requiring_review": statuses.get("REVIEW", 0) + statuses.get("ERROR", 0),
             "files_with_errors": statuses.get("ERROR", 0),
             "files_ok": statuses.get("OK", 0),
+            "mixed_currency_files": sum(len(item.currencies) > 1 for item in self.files),
+            "release_groups_with_multiple_events": len(self.release_group_rows),
             "catalog_issue_count": sum(row.get("status") != "OK" for row in self.catalog_rows),
             "catalog_metadata_mismatch_count": sum(
                 "DATE_RANGE_MISMATCH" in row.get("metadata_status", "")
