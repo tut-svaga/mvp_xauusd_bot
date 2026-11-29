@@ -63,8 +63,9 @@ class RegistryTests(unittest.TestCase):
                     "event": "Employment Change", "actual": "10K", "forecast": "5K", "previous": "2K"})],
             ),
         ]
-        inventory, groups, duplicates, summary = build_registry(files)
+        inventory, event_registry, groups, duplicates, summary = build_registry(files)
         self.assertEqual(len(inventory), 3)
+        self.assertEqual(len(event_registry), 3)
         self.assertEqual(len(groups), 1)
         self.assertEqual(groups[0]["event_count"], 2)
         self.assertEqual(len(duplicates), 1)
