@@ -24,7 +24,7 @@ def build_registry(
     *,
     allow_midnight: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
-    """Return timestamp inventory, co-release groups, duplicate candidates and summary.
+    """Return per-file inventory, every event row, co-release groups, duplicates and summary.
 
     Co-release groups use exact UTC minute + distinct currency/event identities.
     Duplicate candidates require the same UTC minute, currency, event and values
