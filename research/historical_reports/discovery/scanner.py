@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import re
 from pathlib import Path
 
@@ -76,6 +77,7 @@ def scan_csv(path: Path, relative_to: Path | None = None) -> CsvFile:
 
                 values: dict[str, str] = {}
                 conflicting_headers: list[str] = []
+                conflict_values: dict[str, list[str]] = {}
                 for key, raw_value in row.items():
                     if key is None:
                         continue
@@ -89,9 +91,15 @@ def scan_csv(path: Path, relative_to: Path | None = None) -> CsvFile:
                             values[normalized] = value
                         elif existing != value:
                             conflicting_headers.append(normalized)
+                            conflict_values.setdefault(normalized, [existing])
+                            if value not in conflict_values[normalized]:
+                                conflict_values[normalized].append(value)
 
                 if conflicting_headers:
                     values["__conflicting_headers__"] = ";".join(sorted(set(conflicting_headers)))
+                    values["__header_conflict_values__"] = json.dumps(
+                        conflict_values, ensure_ascii=False, sort_keys=True,
+                    )
                 if None in row and row[None]:
                     values["__extra_columns__"] = " | ".join(str(v) for v in row[None])
                 result.records.append(CsvRecord(row_number, values))
