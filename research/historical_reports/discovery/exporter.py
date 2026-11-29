@@ -91,6 +91,7 @@ def _markdown(result: DiscoveryResult, summary: dict[str, Any]) -> str:
         "- Calendar gaps are informational: weekends and holidays may explain them.",
         "- Discovery does not modify source CSVs or quote files.",
         "- timestamp_inventory.csv records per-file UTC time coverage.",
+        "- event_registry.csv preserves every source event row, including rows with unknown time, and labels isolated/co-releases when UTC is reliable.,"
         "- release_groups.csv groups distinct events published in the same UTC minute.",
         "- duplicate_candidates.csv lists cross-file duplicate candidates; it never deletes rows.",
         "- Catalog metadata can be refreshed separately with catalog_repair.py after reviewing its plan.", ""
@@ -118,6 +119,7 @@ def export_result(result: DiscoveryResult, output_dir: Path) -> None:
     )
     _write_csv(output_dir / "event_issues.csv", issue_rows)
     _write_csv(output_dir / "timestamp_inventory.csv", result.timestamp_inventory_rows)
+    _write_csv(output_dir / "event_registry.csv", result.event_registry_rows)
     _write_csv(output_dir / "release_groups.csv", result.release_group_rows)
     _write_csv(output_dir / "duplicate_candidates.csv", result.duplicate_candidate_rows)
     _write_csv(output_dir / "catalog_comparison.csv", result.catalog_rows)
