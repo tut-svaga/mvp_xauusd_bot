@@ -66,13 +66,14 @@ def run_discovery(
     # Re-read the same source files into lightweight records for the cross-file
     # UTC registry. Source CSVs remain read-only; this derived index is disposable.
     source_files = [scan_csv(path, root) for path in paths]
-    timestamp_inventory, release_groups, duplicate_candidates, registry_summary = build_registry(source_files)
+    timestamp_inventory, event_registry, release_groups, duplicate_candidates, registry_summary = build_registry(source_files)
     result = DiscoveryResult(
         generated_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         economic_data_dir=str(root), output_dir=str(output), files=reports,
         catalog_rows=compare_catalog(root, reports),
         manifest_rows=check_manifest(root, {item.file for item in reports}),
         timestamp_inventory_rows=timestamp_inventory,
+        event_registry_rows=event_registry,
         release_group_rows=release_groups,
         duplicate_candidate_rows=duplicate_candidates,
         registry_summary=registry_summary,
