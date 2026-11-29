@@ -19,12 +19,22 @@ def _minute(value: datetime) -> datetime:
     return value.replace(second=0, microsecond=0)
 
 
+CONTEXT_EVENT_RE = re.compile(
+    r"\\b(bank holiday|holiday|daylight saving|summer time|winter time|time change|dst shift)\\b",
+    re.IGNORECASE,
+)
+
+
+def is_calendar_context(event_name: str) -> bool:
+    return bool(CONTEXT_EVENT_RE.search(event_name or ""))
+
+
 def build_registry(
     files: list[CsvFile],
     *,
     allow_midnight: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
-    """Return per-file inventory, every event row, co-release groups, duplicates and summary.
+    """Return per-file inventory, every event row, co-releases, duplicates, calendar context and summary.
 
     Co-release groups use exact UTC minute + distinct currency/event identities.
     Duplicate candidates require the same UTC minute, currency, event and values
@@ -32,6 +42,7 @@ def build_registry(
     """
     timestamp_inventory: list[dict[str, Any]] = []
     event_registry_rows: list[dict[str, Any]] = []
+    calendar_context_rows: list[dict[str, Any]] = []
     records_by_minute: dict[str, list[dict[str, Any]]] = defaultdict(list)
     duplicates: dict[tuple[str, str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
     global_status: Counter[str] = Counter()
@@ -55,6 +66,7 @@ def build_registry(
                     "event_ref": f"{csv_file.relative_path}:{record.row_number}",
                     "source_file": csv_file.relative_path, "row": record.row_number,
                     "category": csv_file.category, "currency": currency, "event": event_name,
+                    "event_class": "CALENDAR_CONTEXT" if is_calendar_context(event_name) else "ECONOMIC_EVENT",
                     "date": values.get("date", ""), "time": values.get("time", ""),
                     "timestamp_source": timestamp_source, "timestamp_status": status,
                     "timestamp_utc": "", "release_group_id": "", "release_event_count": "",
@@ -88,13 +100,22 @@ def build_registry(
                 "event_ref": row["event_ref"], "source_file": row["source_file"],
                 "row": row["row"], "category": row["category"],
                 "currency": row["currency"], "event": row["event"],
+                "event_class": "CALENDAR_CONTEXT" if is_calendar_context(row["event"]) else "ECONOMIC_EVENT",
                 "date": row["date"], "time": row["time"],
                 "timestamp_source": row["timestamp_source"], "timestamp_status": row["timestamp_status"],
                 "timestamp_utc": row["timestamp_utc"], "release_minute_utc": timestamp_key,
                 "release_group_id": "", "release_event_count": "", "is_isolated_release": "",
                 "actual": row["actual"], "forecast": row["forecast"], "previous": row["previous"],
             })
-            if currency and normalized_event:
+            if is_calendar_context(event_name):
+                calendar_context_rows.append({
+                    "event_ref": row["event_ref"], "source_file": row["source_file"],
+                    "row": row["row"], "category": row["category"], "currency": currency,
+                    "event": event_name, "timestamp_utc": row["timestamp_utc"],
+                    "actual": row["actual"], "forecast": row["forecast"], "previous": row["previous"],
+                    "context_type": "HOLIDAY_OR_TIME_CHANGE",
+                })
+            elif currency and normalized_event:
                 records_by_minute[timestamp_key].append(row)
                 duplicate_key = (
                     timestamp_key, currency, normalized_event,
@@ -183,8 +204,10 @@ def build_registry(
         "co_release_event_rows": sum(int(row["source_row_count"]) for row in co_release_rows),
         "multi_currency_co_release_groups": sum(bool(row["is_multi_currency"]) for row in co_release_rows),
         "cross_file_duplicate_candidate_groups": len(duplicate_rows),
+        "calendar_context_rows": len(calendar_context_rows),
+        "calendar_context_excluded_from_release_groups": True,
         "currency_counts_for_timed_rows": dict(sorted(global_currencies.items())),
         "timestamp_standard": "ISO-8601 UTC; datetime_utc is canonical; local/source values are retained as provenance",
         "midnight_policy": "Midnight-only timestamps are ambiguous by default and excluded from timed groups",
     }
-    return timestamp_inventory, event_registry_rows, co_release_rows, duplicate_rows, summary
+    return timestamp_inventory, event_registry_rows, co_release_rows, duplicate_rows, calendar_context_rows, summary
