@@ -1,6 +1,7 @@
 """CSV header and row-shape validation."""
 from __future__ import annotations
 
+import json
 from collections import Counter
 
 from .models import CsvFile, Issue
@@ -14,6 +15,22 @@ ALIASES = {
     "forecast": {"forecast"},
     "previous": {"previous"},
 }
+
+TIMESTAMP_CONFLICT_FIELDS = {
+    "date", "time", "datetime", "datetime_utc", "datetime_local", "date_time",
+}
+VALUE_CONFLICT_FIELDS = {"actual", "forecast", "previous", "currency"}
+
+
+def _conflicting_values(record_values: dict[str, str]) -> dict[str, list[str]]:
+    raw = record_values.get("__header_conflict_values__", "")
+    if not raw:
+        return {}
+    try:
+        payload = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def validate_schema(csv_file: CsvFile) -> list[Issue]:
@@ -46,19 +63,31 @@ def validate_schema(csv_file: CsvFile) -> list[Issue]:
         conflicts = record.values.get("__conflicting_headers__", "")
         if conflicts:
             conflict_fields = [item for item in conflicts.split(";") if item]
-            if "event" in conflict_fields:
+            conflict_values = _conflicting_values(record.values)
+            for field in conflict_fields:
+                values = conflict_values.get(field, [])
+                details = " / ".join(repr(value) for value in values) or "different non-empty values"
+                if field == "event":
+                    code = "CONFLICTING_EVENT_NAMES"
+                    message = (
+                        f"Event-name columns disagree: {details}. "
+                        "Verify which report this row belongs to."
+                    )
+                elif field in TIMESTAMP_CONFLICT_FIELDS:
+                    code = "CONFLICTING_TIMESTAMP_COLUMNS"
+                    message = (
+                        f"Timestamp/date columns with the same normalized name disagree: {details}. "
+                        "Do not choose one automatically."
+                    )
+                elif field in VALUE_CONFLICT_FIELDS:
+                    code = "CONFLICTING_VALUE_COLUMNS"
+                    message = f"{field.title()} columns disagree: {details}."
+                else:
+                    code = "CONFLICTING_CASE_VARIANT_COLUMNS"
+                    message = f"Case-variant columns disagree for {field}: {details}."
                 issues.append(Issue(
-                    "WARNING", "CONFLICTING_EVENT_NAMES",
-                    "The Event and event columns disagree. The uppercase Event value is "
-                    "used for the row; verify whether the record belongs in another event file.",
-                    csv_file.relative_path, record.row_number, "event",
-                ))
-            else:
-                issues.append(Issue(
-                    "WARNING", "CONFLICTING_CASE_VARIANT_COLUMNS",
-                    "Case-variant columns contain different non-empty values: "
-                    + ", ".join(conflict_fields),
-                    csv_file.relative_path, record.row_number,
+                    "WARNING", code, message, csv_file.relative_path,
+                    record.row_number, field,
                 ))
         if "__extra_columns__" in record.values:
             issues.append(Issue(
