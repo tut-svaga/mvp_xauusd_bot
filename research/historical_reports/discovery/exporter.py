@@ -134,7 +134,10 @@ def export_result(result: DiscoveryResult, output_dir: Path) -> None:
     _write_csv(output_dir / "manifest_check.csv", result.manifest_rows)
     _write_csv(output_dir / "auxiliary_sources.csv", result.auxiliary_rows)
     if result.xau_summary is not None:
-        _write_csv(output_dir / "xauusd_quote_inventory.csv", result.xau_quote_rows)
+        _write_csv(output_dir / "xauusd_quote_inventory.csv", result.xau_quote_rows, [
+            "date", "bid_files", "ask_files", "bid_bytes", "ask_bytes", "status",
+            "bid_paths", "ask_paths",
+        ])
     (output_dir / "discovery_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
