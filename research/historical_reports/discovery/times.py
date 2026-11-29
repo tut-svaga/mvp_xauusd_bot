@@ -44,26 +44,52 @@ def timezone_label(value: datetime, source: str) -> str:
     return f"{sign}{hours:02d}:{remainder // 60:02d}"
 
 
-def select_timestamp(values: dict[str, str]) -> tuple[str, datetime | None, bool]:
-    saw_midnight = False
+def _is_end_of_day_placeholder(value: datetime) -> bool:
+    return value.hour == 23 and value.minute == 59 and value.second == 59 and value.microsecond == 0
+
+
+def select_timestamp(values: dict[str, str]) -> tuple[str, datetime | None, str]:
+    parsed_fields: list[tuple[str, datetime]] = []
     for field in TIMESTAMP_FIELDS:
-        raw = values.get(field, "")
-        parsed = parse_datetime(raw)
-        if parsed is None:
+        parsed = parse_datetime(values.get(field, ""))
+        if parsed is not None:
+            parsed_fields.append((field, parsed))
+
+    sentinels = [(field, value) for field, value in parsed_fields if _is_end_of_day_placeholder(value)]
+    others = [(field, value) for field, value in parsed_fields if not _is_end_of_day_placeholder(value)]
+    if sentinels:
+        sentinel_instants = [_utc(value) for _, value in sentinels]
+        other_instants = [_utc(value) for _, value in others]
+        comparable = [value for value in other_instants if value is not None]
+        matching = any(
+            abs((left - right).total_seconds()) <= 1
+            for left in sentinel_instants if left is not None for right in comparable
+        )
+        if not comparable or matching:
+            return "", None, "END_OF_DAY_PLACEHOLDER"
+
+    saw_midnight = False
+    for field, parsed in parsed_fields:
+        if _is_end_of_day_placeholder(parsed):
             continue
         if parsed.hour == parsed.minute == parsed.second == parsed.microsecond == 0:
             saw_midnight = True
             continue
-        return field, parsed, saw_midnight
+        return field, parsed, "SELECTED"
+
     date_value, time_value = values.get("date", ""), values.get("time", "")
     if date_value and time_value:
         parsed = parse_datetime(f"{date_value}T{time_value}")
         if parsed:
+            if _is_end_of_day_placeholder(parsed):
+                return "", None, "END_OF_DAY_PLACEHOLDER"
             if parsed.hour == parsed.minute == parsed.second == parsed.microsecond == 0:
                 saw_midnight = True
             else:
-                return "date+time", parsed, saw_midnight
-    return "", None, saw_midnight
+                return "date+time", parsed, "SELECTED"
+    if saw_midnight:
+        return "", None, "AMBIGUOUS_MIDNIGHT"
+    return "", None, "MISSING_OR_DATE_ONLY"
 
 
 def _utc(value: datetime) -> datetime | None:
@@ -125,16 +151,17 @@ def validate_times(csv_file: CsvFile) -> tuple[list[Issue], dict[str, int], dict
                     csv_file.relative_path, record.row_number, "date/time",
                 ))
 
-        source, selected, midnight = select_timestamp(values)
+        source, selected, timestamp_status = select_timestamp(values)
         if selected is None:
             has_date = any(values.get(key, "").strip() for key in ("date", *TIMESTAMP_FIELDS))
-            if midnight or has_date:
-                code = "AMBIGUOUS_MIDNIGHT" if midnight else "DATE_ONLY_TIMESTAMP"
-                message = (
-                    "Timestamp is midnight-only; publication time may be unknown"
-                    if midnight else "Date is available, but publication time is not"
-                )
-                issues.append(Issue("INFO", code, message, csv_file.relative_path, record.row_number, "datetime"))
+            if timestamp_status in {"AMBIGUOUS_MIDNIGHT", "END_OF_DAY_PLACEHOLDER"} or has_date:
+                code = timestamp_status if timestamp_status in {"AMBIGUOUS_MIDNIGHT", "END_OF_DAY_PLACEHOLDER"} else "DATE_ONLY_TIMESTAMP"
+                messages = {
+                    "AMBIGUOUS_MIDNIGHT": "Timestamp is midnight-only; publication time may be unknown",
+                    "END_OF_DAY_PLACEHOLDER": "23:59:59 is treated as an end-of-day placeholder, not a confirmed release time",
+                    "DATE_ONLY_TIMESTAMP": "Date is available, but publication time is not",
+                }
+                issues.append(Issue("INFO", code, messages[code], csv_file.relative_path, record.row_number, "datetime"))
             else:
                 issues.append(Issue(
                     "WARNING", "MISSING_OR_INVALID_TIMESTAMP",
