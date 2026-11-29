@@ -9,8 +9,11 @@ CSV files.
 - datetime_utc is the canonical timestamp for analysis.
 - Explicit offsets in legacy DateTime/datetime values are converted to UTC.
 - Naive local timestamps are not assigned a timezone.
-- Date-only and midnight-only values are preserved in event_registry.csv with
-  an explicit status and are excluded from minute-level release grouping.
+- Date-only, midnight-only and 23:59:59 end-of-day sentinel values are
+  preserved in event_registry.csv with an explicit status and excluded from
+  minute-level release grouping.
+- event_registry.csv retains the original timestamp fields alongside the
+  normalized timestamp_utc so every conversion can be audited.
 - Bank holidays and daylight-saving/time-change records remain in the registry
   but are written to calendar_context.csv, not treated as economic co-releases.
 - The original source columns remain unchanged.
@@ -22,7 +25,7 @@ CSV files.
 | report_inventory.csv | One row per report file, row counts, currencies, coverage and warnings |
 | event_issues.csv | Row-level validation issues |
 | catalog_comparison.csv | Actual CSV metadata compared with event_catalog.csv |
-| timestamp_inventory.csv | Per-file reliable UTC coverage and unresolved-time counts |
+| timestamp_inventory.csv | Per-file reliable UTC coverage and unresolved-time counts, including end-of-day placeholders |
 | event_registry.csv | One row per source event, including untimed rows and event classification |
 | release_groups.csv | Economic events sharing the same UTC release minute; calendar context excluded |
 | calendar_context.csv | Bank holidays and daylight-saving/time-change events, preserved separately |
