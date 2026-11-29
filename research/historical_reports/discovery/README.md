@@ -1,0 +1,79 @@
+# Historical report Discovery
+
+Discovery validates the existing data/economic_data CSVs in read-only mode.
+It does not create a second historical source dataset and does not rewrite report
+CSV files.
+
+## Canonical time policy
+
+- datetime_utc is the canonical timestamp for analysis.
+- Explicit offsets in legacy DateTime/datetime values are converted to UTC.
+- Naive local timestamps are not assigned a timezone.
+- Date-only and midnight-only values are preserved in event_registry.csv with
+  an explicit status and are excluded from minute-level release grouping.
+- The original source columns remain unchanged.
+
+## Outputs
+
+| Artifact | Purpose |
+|---|---|
+| report_inventory.csv | One row per report file, row counts, currencies, coverage and warnings |
+| event_issues.csv | Row-level validation issues |
+| catalog_comparison.csv | Actual CSV metadata compared with event_catalog.csv |
+| timestamp_inventory.csv | Per-file reliable UTC coverage and unresolved-time counts |
+| event_registry.csv | One row per source event, including untimed rows and isolated/co-release labels |
+| release_groups.csv | Distinct events sharing the same UTC release minute |
+| duplicate_candidates.csv | Possible duplicate events across files; never automatically removed |
+| manifest_check.csv | Generated-file manifest validation |
+| discovery_summary.json | Machine-readable overall summary |
+| discovery_report.md | Human-readable report |
+
+event_registry.csv is the input for subsequent event analysis. Filter by
+currency and report file; do not assume every report should contain all nine
+Forex Factory currencies.
+
+## Run Discovery
+
+From the repository root:
+
+\`\`\`powershell
+py -3 -m research.historical_reports.discovery \`
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" \`
+  --calendar-cache "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\forex_factory_cache.csv" \`
+  --xau-root "E:\work\XAU_gold\XAUUSD\raw"
+\`\`\`
+
+## Catalog metadata refresh
+
+Create a plan first. This is a dry run and does not modify the catalog:
+
+\`\`\`powershell
+py -3 -m research.historical_reports.discovery.catalog_repair \`
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" \`
+  --output "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\artifacts\research\discovery\catalog_update_plan.csv"
+\`\`\`
+
+Review catalog_update_plan.csv. Rows with safe_to_apply=YES only refresh
+derived metadata (row_count, currencies, first_date, last_date). Rows with
+safe_to_apply=NO are left untouched for manual review.
+
+To apply only safe rows, pass --apply:
+
+\`\`\`powershell
+py -3 -m research.historical_reports.discovery.catalog_repair \`
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" \`
+  --output "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\artifacts\research\discovery\catalog_update_plan.csv" \`
+  --apply
+\`\`\`
+
+The command checks the catalog SHA-256 and old values before writing, creates
+a timestamped .bak copy, and uses an atomic replacement. It never edits
+economic report CSVs. Regenerate the plan if the catalog has changed.
+
+## Tests
+
+From the repository root:
+
+\`\`\`powershell
+py -3 -m unittest tests.test_discovery_registry -v
+\`\`\`
