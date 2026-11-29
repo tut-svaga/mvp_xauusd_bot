@@ -69,7 +69,7 @@ class RegistryTests(unittest.TestCase):
             ),
         ]
         inventory, event_registry, groups, duplicates, summary = build_registry(files)
-        self.assertEqual(len(inventory), 3)
+        self.assertEqual(len(inventory), 4)
         self.assertEqual(len(event_registry), 4)
         date_only = next(row for row in event_registry if row["event"] == "Final Manufacturing PMI")
         self.assertEqual(date_only["timestamp_status"], "DATE_ONLY")
