@@ -12,6 +12,7 @@ from .events import validate_events
 from .models import DiscoveryResult, FileReport, Issue
 from .scanner import discover_csv_files, scan_csv
 from .registry import build_registry
+from .value_profile import build_value_profile
 from .schema import validate_schema
 from .times import validate_times
 from .xau_quotes import scan_xau_quotes
@@ -66,7 +67,8 @@ def run_discovery(
     # Re-read the same source files into lightweight records for the cross-file
     # UTC registry. Source CSVs remain read-only; this derived index is disposable.
     source_files = [scan_csv(path, root) for path in paths]
-    timestamp_inventory, event_registry, release_groups, duplicate_candidates, registry_summary = build_registry(source_files)
+    timestamp_inventory, event_registry, release_groups, duplicate_candidates, calendar_context, registry_summary = build_registry(source_files)
+    value_profile_rows, value_profile_summary = build_value_profile(source_files)
     result = DiscoveryResult(
         generated_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         economic_data_dir=str(root), output_dir=str(output), files=reports,
@@ -76,6 +78,9 @@ def run_discovery(
         event_registry_rows=event_registry,
         release_group_rows=release_groups,
         duplicate_candidate_rows=duplicate_candidates,
+        calendar_context_rows=calendar_context,
+        value_profile_rows=value_profile_rows,
+        value_profile_summary=value_profile_summary,
         registry_summary=registry_summary,
     )
 
