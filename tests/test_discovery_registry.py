@@ -62,14 +62,22 @@ class RegistryTests(unittest.TestCase):
                 records=[CsvRecord(2, {"datetime_utc": ts, "currency": "USD",
                     "event": "Employment Change", "actual": "10K", "forecast": "5K", "previous": "2K"})],
             ),
+            CsvFile(
+                path=Path("d.csv"), relative_path="business_activity/pmi.csv", category="business_activity",
+                records=[CsvRecord(2, {"date": "2024-01-02", "currency": "EUR",
+                    "event": "Final Manufacturing PMI"})],
+            ),
         ]
         inventory, event_registry, groups, duplicates, summary = build_registry(files)
         self.assertEqual(len(inventory), 3)
-        self.assertEqual(len(event_registry), 3)
+        self.assertEqual(len(event_registry), 4)
+        self.assertEqual(event_registry[-1]["timestamp_status"], "DATE_ONLY")
         self.assertEqual(len(groups), 1)
         self.assertEqual(groups[0]["event_count"], 2)
+        self.assertEqual(groups[0]["currency_count"], 1)
         self.assertEqual(len(duplicates), 1)
         self.assertEqual(summary["rows_with_known_utc_time"], 3)
+        self.assertEqual(summary["total_rows"], 4)
 
 
 if __name__ == "__main__":
