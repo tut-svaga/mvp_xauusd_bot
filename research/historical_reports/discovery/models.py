@@ -75,6 +75,9 @@ class DiscoveryResult:
     timestamp_inventory_rows: list[dict[str, Any]] = field(default_factory=list)
     event_registry_rows: list[dict[str, Any]] = field(default_factory=list)
     duplicate_candidate_rows: list[dict[str, Any]] = field(default_factory=list)
+    calendar_context_rows: list[dict[str, Any]] = field(default_factory=list)
+    value_profile_rows: list[dict[str, Any]] = field(default_factory=list)
+    value_profile_summary: dict[str, Any] | None = None
     registry_summary: dict[str, Any] | None = None
     xau_quote_rows: list[dict[str, Any]] = field(default_factory=list)
     xau_summary: dict[str, Any] | None = None
@@ -126,6 +129,8 @@ class DiscoveryResult:
             "release_groups_with_multiple_events": len(self.release_group_rows),
             "timestamp_registry": self.registry_summary,
             "event_registry_rows": len(self.event_registry_rows),
+            "calendar_context_rows": len(self.calendar_context_rows),
+            "value_profile": self.value_profile_summary,
             "catalog_issue_count": sum(row.get("status") != "OK" for row in self.catalog_rows),
             "catalog_metadata_mismatch_count": sum(
                 "DATE_RANGE_MISMATCH" in row.get("metadata_status", "")
