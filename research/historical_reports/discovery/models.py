@@ -73,6 +73,7 @@ class DiscoveryResult:
     auxiliary_rows: list[dict[str, Any]] = field(default_factory=list)
     release_group_rows: list[dict[str, Any]] = field(default_factory=list)
     timestamp_inventory_rows: list[dict[str, Any]] = field(default_factory=list)
+    event_registry_rows: list[dict[str, Any]] = field(default_factory=list)
     duplicate_candidate_rows: list[dict[str, Any]] = field(default_factory=list)
     registry_summary: dict[str, Any] | None = None
     xau_quote_rows: list[dict[str, Any]] = field(default_factory=list)
