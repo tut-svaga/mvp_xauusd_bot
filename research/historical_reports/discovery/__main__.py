@@ -46,6 +46,10 @@ def main() -> int:
     print(f"Currencies: {', '.join(summary['currencies']) or 'none'}")
     print(f"Files requiring review: {summary['files_requiring_review']}")
     print(f"Catalog issues: {summary['catalog_issue_count']}; manifest issues: {summary['manifest_issue_count']}")
+    registry = summary.get("timestamp_registry") or {}
+    print(f"Rows with reliable UTC time: {registry.get('rows_with_known_utc_time', 0)}")
+    print(f"Co-release groups: {registry.get('co_release_group_count', 0)}")
+    print(f"Cross-file duplicate candidates: {registry.get('cross_file_duplicate_candidate_groups', 0)}")
     print(f"Output: {args.output_dir.expanduser().resolve()}")
     return 0
 
