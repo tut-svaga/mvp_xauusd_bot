@@ -113,6 +113,9 @@ def export_result(result: DiscoveryResult, output_dir: Path) -> None:
         for issue in result.issues
     )
     _write_csv(output_dir / "event_issues.csv", issue_rows)
+    _write_csv(output_dir / "timestamp_inventory.csv", result.timestamp_inventory_rows)
+    _write_csv(output_dir / "release_groups.csv", result.release_group_rows)
+    _write_csv(output_dir / "duplicate_candidates.csv", result.duplicate_candidate_rows)
     _write_csv(output_dir / "catalog_comparison.csv", result.catalog_rows)
     _write_csv(output_dir / "manifest_check.csv", result.manifest_rows)
     _write_csv(output_dir / "auxiliary_sources.csv", result.auxiliary_rows)
