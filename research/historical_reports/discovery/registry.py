@@ -23,7 +23,7 @@ def build_registry(
     files: list[CsvFile],
     *,
     allow_midnight: bool = False,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Return timestamp inventory, co-release groups, duplicate candidates and summary.
 
     Co-release groups use exact UTC minute + distinct currency/event identities.
@@ -31,6 +31,7 @@ def build_registry(
     appearing in more than one source file; no duplicate is deleted.
     """
     timestamp_inventory: list[dict[str, Any]] = []
+    event_registry_rows: list[dict[str, Any]] = []
     records_by_minute: dict[str, list[dict[str, Any]]] = defaultdict(list)
     duplicates: dict[tuple[str, str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
     global_status: Counter[str] = Counter()
@@ -47,12 +48,22 @@ def build_registry(
             timestamp, timestamp_source, status = resolve_utc_timestamp(values, allow_midnight=allow_midnight)
             file_status[status] += 1
             global_status[status] += 1
+            currency = (values.get("currency") or "").strip().upper()
+            event_name = (values.get("event") or values.get("event_name") or "").strip()
             if not timestamp:
+                event_registry_rows.append({
+                    "event_ref": f"{csv_file.relative_path}:{record.row_number}",
+                    "source_file": csv_file.relative_path, "row": record.row_number,
+                    "category": csv_file.category, "currency": currency, "event": event_name,
+                    "date": values.get("date", ""), "time": values.get("time", ""),
+                    "timestamp_source": timestamp_source, "timestamp_status": status,
+                    "timestamp_utc": "", "release_group_id": "", "release_event_count": "",
+                    "is_isolated_release": "", "actual": values.get("actual", ""),
+                    "forecast": values.get("forecast", ""), "previous": values.get("previous", ""),
+                })
                 continue
 
             known_rows += 1
-            currency = (values.get("currency") or "").strip().upper()
-            event_name = (values.get("event") or values.get("event_name") or "").strip()
             normalized_event = normalize_name(event_name)
             file_currencies[currency or "<MISSING>"] += 1
             global_currencies[currency or "<MISSING>"] += 1
@@ -70,6 +81,8 @@ def build_registry(
                 "actual": values.get("actual", ""),
                 "forecast": values.get("forecast", ""),
                 "previous": values.get("previous", ""),
+                "date": values.get("date", ""), "time": values.get("time", ""),
+                "timestamp_source": timestamp_source, "timestamp_status": status,
             }
             if currency and normalized_event:
                 records_by_minute[timestamp_key].append(row)
@@ -95,15 +108,19 @@ def build_registry(
         })
 
     co_release_rows: list[dict[str, Any]] = []
+    group_ids: dict[str, str] = {}
+    event_counts: dict[str, int] = {}
     for timestamp_key, rows in sorted(records_by_minute.items()):
         distinct_events = {(row["currency"], row["normalized_event"]) for row in rows}
+        group_id = hashlib.sha1(timestamp_key.encode("utf-8")).hexdigest()[:16]
+        group_ids[timestamp_key] = group_id
+        event_counts[timestamp_key] = len(distinct_events)
         if len(distinct_events) < 2:
             continue
         identities = sorted(f"{currency}:{event}" for currency, event in distinct_events)
         currencies = sorted({row["currency"] for row in rows})
         source_files = sorted({row["source_file"] for row in rows})
         event_refs = sorted(row["event_ref"] for row in rows)
-        group_id = hashlib.sha1(timestamp_key.encode("utf-8")).hexdigest()[:16]
         co_release_rows.append({
             "release_group_id": group_id,
             "release_timestamp_utc": timestamp_key,
@@ -116,6 +133,24 @@ def build_registry(
             "event_refs": " | ".join(event_refs),
             "is_multi_currency": len(currencies) > 1,
         })
+
+    for timestamp_key, rows in sorted(records_by_minute.items()):
+        for row in rows:
+            event_registry_rows.append({
+                "event_ref": row["event_ref"], "source_file": row["source_file"],
+                "row": row["row"], "category": row["category"],
+                "currency": row["currency"], "event": row["event"],
+                "date": row["date"], "time": row["time"],
+                "timestamp_source": row["timestamp_source"], "timestamp_status": row["timestamp_status"],
+                "timestamp_utc": row["timestamp_utc"],
+                "release_group_id": group_ids[timestamp_key],
+                "release_event_count": event_counts[timestamp_key],
+                "is_isolated_release": event_counts[timestamp_key] == 1,
+                "actual": row["actual"], "forecast": row["forecast"], "previous": row["previous"],
+            })
+
+    # Preserve source-file/row ordering in the event registry for easier review.
+    event_registry_rows.sort(key=lambda row: (row["source_file"], int(row["row"])))
 
     duplicate_rows: list[dict[str, Any]] = []
     for key, rows in sorted(duplicates.items()):
@@ -150,4 +185,4 @@ def build_registry(
         "timestamp_standard": "ISO-8601 UTC; datetime_utc is canonical; local/source values are retained as provenance",
         "midnight_policy": "Midnight-only timestamps are ambiguous by default and excluded from timed groups",
     }
-    return timestamp_inventory, co_release_rows, duplicate_rows, summary
+    return timestamp_inventory, event_registry_rows, co_release_rows, duplicate_rows, summary
