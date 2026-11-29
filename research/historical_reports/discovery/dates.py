@@ -51,6 +51,14 @@ def validate_dates(csv_file: CsvFile) -> tuple[list[Issue], list[date]]:
         parsed_primary = _primary_datetime(values)
         raw_date = values.get("date", "").strip()
         parsed_date = parse_date(raw_date) if raw_date else None
+        # Forex Factory's date column is a local calendar date. Compare it
+        # with datetime_local first, not datetime_utc (which may fall on the
+        # previous/next UTC day near midnight).
+        local_reference = parse_datetime(values.get("datetime_local", ""))
+        if local_reference is None:
+            local_reference = parse_datetime(values.get("datetime", ""))
+        if local_reference is None:
+            local_reference = parse_datetime(values.get("datetime_utc", ""))
 
         if parsed_primary is None and not raw_date:
             issues.append(Issue(
@@ -73,10 +81,10 @@ def validate_dates(csv_file: CsvFile) -> tuple[list[Issue], list[date]]:
         if parsed_primary is not None:
             ordered_values.append((record.row_number, parsed_primary))
 
-        if raw_date and parsed_date and parsed_primary and parsed_date != parsed_primary.date():
+        if raw_date and parsed_date and local_reference and parsed_date != local_reference.date():
             issues.append(Issue(
                 "WARNING", "DATE_FIELD_MISMATCH",
-                f"date={raw_date!r} but selected timestamp resolves to {parsed_primary.date().isoformat()}. "
+                f"date={raw_date!r} but local timestamp resolves to {local_reference.date().isoformat()}. "
                 "Check whether date is local calendar date and whether the timestamp is UTC.",
                 csv_file.relative_path, record.row_number, "date",
             ))
