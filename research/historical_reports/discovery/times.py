@@ -1,7 +1,7 @@
-"""Publication-time, timezone-offset and ambiguous-midnight checks."""
+"""Publication-time, timezone-offset and cross-field consistency checks."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .models import CsvFile, Issue
 
@@ -66,17 +66,68 @@ def select_timestamp(values: dict[str, str]) -> tuple[str, datetime | None, bool
     return "", None, saw_midnight
 
 
+def _utc(value: datetime) -> datetime | None:
+    if value.tzinfo is None or value.utcoffset() is None:
+        return None
+    return value.astimezone(timezone.utc)
+
+
 def validate_times(csv_file: CsvFile) -> tuple[list[Issue], dict[str, int], dict[str, int]]:
     issues: list[Issue] = []
     sources: dict[str, int] = {}
     zones: dict[str, int] = {}
+
     for record in csv_file.records:
-        source, parsed, midnight = select_timestamp(record.values)
-        if parsed is None:
-            has_date = any(
-                record.values.get(key, "").strip()
-                for key in ("date", "datetime", "datetime_utc", "datetime_local", "date_time")
-            )
+        values = record.values
+        parsed_fields: dict[str, datetime] = {}
+        for field in TIMESTAMP_FIELDS:
+            raw = values.get(field, "")
+            if not raw:
+                continue
+            parsed = parse_datetime(raw)
+            if parsed is None:
+                issues.append(Issue(
+                    "WARNING", "INVALID_TIMESTAMP_FIELD",
+                    f"Cannot parse {field} value: {raw!r}",
+                    csv_file.relative_path, record.row_number, field,
+                ))
+            else:
+                parsed_fields[field] = parsed
+
+        # A timestamp called UTC must either carry an explicit UTC offset or
+        # be marked implicit; it is not silently treated as authoritative UTC.
+        utc_value = parsed_fields.get("datetime_utc")
+        local_value = parsed_fields.get("datetime_local")
+        if utc_value and local_value:
+            utc_instant, local_instant = _utc(utc_value), _utc(local_value)
+            if utc_instant is not None and local_instant is not None:
+                delta = abs((utc_instant - local_instant).total_seconds())
+                if delta > 1:
+                    issues.append(Issue(
+                        "WARNING", "UTC_LOCAL_TIMESTAMP_MISMATCH",
+                        f"datetime_utc and datetime_local differ by {delta:g} seconds after UTC conversion.",
+                        csv_file.relative_path, record.row_number, "datetime_utc",
+                    ))
+            elif utc_value.tzinfo is None or local_value.tzinfo is None:
+                issues.append(Issue(
+                    "INFO", "UTC_LOCAL_COMPARISON_INCOMPLETE",
+                    "Cannot compare datetime_utc and datetime_local reliably because one timestamp has no UTC offset.",
+                    csv_file.relative_path, record.row_number, "datetime_local",
+                ))
+
+        if values.get("date") and values.get("time") and local_value:
+            combined = parse_datetime(f"{values['date']}T{values['time']}")
+            if combined and combined.replace(tzinfo=None) != local_value.replace(tzinfo=None):
+                issues.append(Issue(
+                    "WARNING", "DATE_TIME_LOCAL_MISMATCH",
+                    f"date+time ({combined.isoformat()}) differs from datetime_local "
+                    f"({local_value.isoformat()}) in local wall-clock time.",
+                    csv_file.relative_path, record.row_number, "date/time",
+                ))
+
+        source, selected, midnight = select_timestamp(values)
+        if selected is None:
+            has_date = any(values.get(key, "").strip() for key in ("date", *TIMESTAMP_FIELDS))
             if midnight or has_date:
                 code = "AMBIGUOUS_MIDNIGHT" if midnight else "DATE_ONLY_TIMESTAMP"
                 message = (
@@ -93,7 +144,7 @@ def validate_times(csv_file: CsvFile) -> tuple[list[Issue], dict[str, int], dict
             continue
 
         sources[source] = sources.get(source, 0) + 1
-        zone = timezone_label(parsed, source)
+        zone = timezone_label(selected, source)
         zones[zone] = zones.get(zone, 0) + 1
         if zone == "NAIVE":
             issues.append(Issue(
