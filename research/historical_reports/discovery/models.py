@@ -72,6 +72,9 @@ class DiscoveryResult:
     manifest_rows: list[dict[str, Any]] = field(default_factory=list)
     auxiliary_rows: list[dict[str, Any]] = field(default_factory=list)
     release_group_rows: list[dict[str, Any]] = field(default_factory=list)
+    timestamp_inventory_rows: list[dict[str, Any]] = field(default_factory=list)
+    duplicate_candidate_rows: list[dict[str, Any]] = field(default_factory=list)
+    registry_summary: dict[str, Any] | None = None
     xau_quote_rows: list[dict[str, Any]] = field(default_factory=list)
     xau_summary: dict[str, Any] | None = None
     cache_summary: dict[str, Any] | None = None
@@ -120,6 +123,7 @@ class DiscoveryResult:
             "files_ok": statuses.get("OK", 0),
             "mixed_currency_files": sum(len(item.currencies) > 1 for item in self.files),
             "release_groups_with_multiple_events": len(self.release_group_rows),
+            "timestamp_registry": self.registry_summary,
             "catalog_issue_count": sum(row.get("status") != "OK" for row in self.catalog_rows),
             "catalog_metadata_mismatch_count": sum(
                 "DATE_RANGE_MISMATCH" in row.get("metadata_status", "")
