@@ -5,6 +5,7 @@ import unittest
 from research.historical_reports.discovery.models import CsvFile, CsvRecord
 from research.historical_reports.discovery.registry import build_registry
 from research.historical_reports.discovery.timestamps import resolve_utc_timestamp
+from research.historical_reports.discovery.value_profile import classify_value
 
 
 class TimestampResolutionTests(unittest.TestCase):
@@ -44,6 +45,23 @@ class TimestampResolutionTests(unittest.TestCase):
 
 
 class RegistryTests(unittest.TestCase):
+    def test_calendar_context_is_not_an_economic_release(self):
+        ts = "2024-01-02T06:00:00+00:00"
+        files = [
+            CsvFile(path=Path("holidays.csv"), relative_path="other/bank_holiday.csv", category="other",
+                records=[CsvRecord(2, {"datetime_utc": ts, "currency": "USD", "event": "Bank Holiday"})]),
+            CsvFile(path=Path("cpi.csv"), relative_path="inflation/cpi.csv", category="inflation",
+                records=[CsvRecord(2, {"datetime_utc": ts, "currency": "USD", "event": "CPI m/m"})]),
+            CsvFile(path=Path("jobs.csv"), relative_path="employment/jobs.csv", category="employment",
+                records=[CsvRecord(2, {"datetime_utc": ts, "currency": "USD", "event": "Employment Change"})]),
+        ]
+        _, registry, groups, _, context, summary = build_registry(files)
+        self.assertEqual(len(context), 1)
+        self.assertEqual(context[0]["event"], "Bank Holiday")
+        self.assertEqual(len(groups), 1)
+        self.assertNotIn("bank holiday", groups[0]["events"].lower())
+        self.assertEqual(summary["calendar_context_rows"], 1)
+
     def test_co_release_grouping_and_cross_file_duplicates(self):
         ts = "2024-01-02T06:00:00+00:00"
         files = [
@@ -68,7 +86,7 @@ class RegistryTests(unittest.TestCase):
                     "event": "Final Manufacturing PMI"})],
             ),
         ]
-        inventory, event_registry, groups, duplicates, summary = build_registry(files)
+        inventory, event_registry, groups, duplicates, context_rows, summary = build_registry(files)
         self.assertEqual(len(inventory), 4)
         self.assertEqual(len(event_registry), 4)
         date_only = next(row for row in event_registry if row["event"] == "Final Manufacturing PMI")
@@ -79,6 +97,16 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(len(duplicates), 1)
         self.assertEqual(summary["rows_with_known_utc_time"], 3)
         self.assertEqual(summary["total_rows"], 4)
+        self.assertEqual(len(context_rows), 0)
+
+
+class ValueProfileTests(unittest.TestCase):
+    def test_value_classification_preserves_non_numeric_values(self):
+        self.assertEqual(classify_value("0.3%"), "NUMERIC")
+        self.assertEqual(classify_value("1.73|2.5"), "MULTI_NUMERIC")
+        self.assertEqual(classify_value("Tentative"), "PLACEHOLDER")
+        self.assertEqual(classify_value("Increased"), "TEXT")
+        self.assertEqual(classify_value(""), "MISSING")
 
 
 if __name__ == "__main__":
