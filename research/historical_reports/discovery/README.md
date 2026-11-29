@@ -11,6 +11,8 @@ CSV files.
 - Naive local timestamps are not assigned a timezone.
 - Date-only and midnight-only values are preserved in event_registry.csv with
   an explicit status and are excluded from minute-level release grouping.
+- Bank holidays and daylight-saving/time-change records remain in the registry
+  but are written to calendar_context.csv, not treated as economic co-releases.
 - The original source columns remain unchanged.
 
 ## Outputs
@@ -21,8 +23,10 @@ CSV files.
 | event_issues.csv | Row-level validation issues |
 | catalog_comparison.csv | Actual CSV metadata compared with event_catalog.csv |
 | timestamp_inventory.csv | Per-file reliable UTC coverage and unresolved-time counts |
-| event_registry.csv | One row per source event, including untimed rows and isolated/co-release labels |
-| release_groups.csv | Distinct events sharing the same UTC release minute |
+| event_registry.csv | One row per source event, including untimed rows and event classification |
+| release_groups.csv | Economic events sharing the same UTC release minute; calendar context excluded |
+| calendar_context.csv | Bank holidays and daylight-saving/time-change events, preserved separately |
+| value_profile.csv | Per-file Actual/Forecast/Previous formats: numeric, multi-numeric, text, placeholder, missing |
 | duplicate_candidates.csv | Possible duplicate events across files; never automatically removed |
 | manifest_check.csv | Generated-file manifest validation |
 | discovery_summary.json | Machine-readable overall summary |
