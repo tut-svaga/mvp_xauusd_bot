@@ -73,6 +73,15 @@ def build_registry(
                     "release_minute_utc": "", "is_isolated_release": "", "actual": values.get("actual", ""),
                     "forecast": values.get("forecast", ""), "previous": values.get("previous", ""),
                 })
+                if is_calendar_context(event_name):
+                    calendar_context_rows.append({
+                        "event_ref": f"{csv_file.relative_path}:{record.row_number}",
+                        "source_file": csv_file.relative_path, "row": record.row_number,
+                        "category": csv_file.category, "currency": currency, "event": event_name,
+                        "timestamp_utc": "", "actual": values.get("actual", ""),
+                        "forecast": values.get("forecast", ""), "previous": values.get("previous", ""),
+                        "context_type": "HOLIDAY_OR_TIME_CHANGE",
+                    })
                 continue
 
             known_rows += 1
