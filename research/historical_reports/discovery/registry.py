@@ -20,7 +20,7 @@ def _minute(value: datetime) -> datetime:
 
 
 CONTEXT_EVENT_RE = re.compile(
-    r"\\b(bank holiday|holiday|daylight saving|summer time|winter time|time change|dst shift)\\b",
+    r"\b(bank holiday|holiday|daylight saving|summer time|winter time|time change|dst shift)\b",
     re.IGNORECASE,
 )
 
