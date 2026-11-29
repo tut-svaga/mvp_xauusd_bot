@@ -89,7 +89,11 @@ def _markdown(result: DiscoveryResult, summary: dict[str, Any]) -> str:
         "- Timezone offsets are recorded, not silently converted or assumed.",
         "- A naive value in a field named datetime_utc is labelled UTC_IMPLICIT.",
         "- Calendar gaps are informational: weekends and holidays may explain them.",
-        "- Discovery does not modify source CSVs or quote files.", "",
+        "- Discovery does not modify source CSVs or quote files.",
+        "- timestamp_inventory.csv records per-file UTC time coverage.",
+        "- release_groups.csv groups distinct events published in the same UTC minute.",
+        "- duplicate_candidates.csv lists cross-file duplicate candidates; it never deletes rows.",
+        "- Catalog metadata can be refreshed separately with catalog_repair.py after reviewing its plan.", ""
     ]
     return "\n".join(lines)
 
