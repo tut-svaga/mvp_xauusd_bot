@@ -1,26 +1,26 @@
-"""Calendar-date parsing, coverage, gaps and ordering checks."""
+"""Calendar-date parsing, chronological ordering and date-field consistency."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
 from .models import CsvFile, Issue
+from .times import parse_datetime
 
 FORMATS = (
     "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d",
     "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y",
     "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
 )
+TIMESTAMP_FIELDS = ("datetime_utc", "datetime_local", "datetime", "date_time")
 
 
 def parse_date(value: str) -> date | None:
     raw = (value or "").strip()
     if not raw:
         return None
-    normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
-    try:
-        return datetime.fromisoformat(normalized).date()
-    except ValueError:
-        pass
+    parsed = parse_datetime(raw)
+    if parsed is not None:
+        return parsed.date()
     for fmt in FORMATS:
         try:
             return datetime.strptime(raw, fmt).date()
@@ -29,30 +29,84 @@ def parse_date(value: str) -> date | None:
     return None
 
 
+def _primary_datetime(values: dict[str, str]) -> datetime | None:
+    for key in TIMESTAMP_FIELDS:
+        raw = values.get(key, "")
+        parsed = parse_datetime(raw)
+        if parsed is not None:
+            return parsed
+    date_value, time_value = values.get("date", ""), values.get("time", "")
+    if date_value and time_value:
+        return parse_datetime(f"{date_value}T{time_value}")
+    return parse_datetime(values.get("date", ""))
+
+
 def validate_dates(csv_file: CsvFile) -> tuple[list[Issue], list[date]]:
     issues: list[Issue] = []
     dates: list[date] = []
+    ordered_values: list[tuple[int, datetime]] = []
+
     for record in csv_file.records:
-        raw = record.values.get("date", "")
-        if not raw:
-            # Date may be embedded in one of the timestamp columns.
-            raw = next((record.values.get(k, "") for k in ("datetime_utc", "datetime_local", "datetime", "date_time") if record.values.get(k)), "")
-        parsed = parse_date(raw)
-        if parsed is None:
-            if raw:
-                issues.append(Issue("WARNING", "INVALID_DATE", f"Cannot parse date value: {raw}", csv_file.relative_path, record.row_number, "date"))
-            elif not any(record.values.get(k) for k in ("datetime_utc", "datetime_local", "datetime", "date_time", "date")):
-                issues.append(Issue("WARNING", "MISSING_DATE", "No date/timestamp value in row", csv_file.relative_path, record.row_number, "date"))
+        values = record.values
+        parsed_primary = _primary_datetime(values)
+        raw_date = values.get("date", "").strip()
+        parsed_date = parse_date(raw_date) if raw_date else None
+
+        if parsed_primary is None and not raw_date:
+            issues.append(Issue(
+                "WARNING", "MISSING_DATE",
+                "No date/timestamp value in row",
+                csv_file.relative_path, record.row_number, "date",
+            ))
             continue
-        dates.append(parsed)
+
+        selected_date = parsed_primary.date() if parsed_primary else parsed_date
+        if selected_date is None:
+            raw = raw_date or next((values.get(k, "") for k in TIMESTAMP_FIELDS if values.get(k)), "")
+            issues.append(Issue(
+                "WARNING", "INVALID_DATE", f"Cannot parse date value: {raw}",
+                csv_file.relative_path, record.row_number, "date",
+            ))
+            continue
+
+        dates.append(selected_date)
+        if parsed_primary is not None:
+            ordered_values.append((record.row_number, parsed_primary))
+
+        if raw_date and parsed_date and parsed_primary and parsed_date != parsed_primary.date():
+            issues.append(Issue(
+                "WARNING", "DATE_FIELD_MISMATCH",
+                f"date={raw_date!r} but selected timestamp resolves to {parsed_primary.date().isoformat()}. "
+                "Check whether date is local calendar date and whether the timestamp is UTC.",
+                csv_file.relative_path, record.row_number, "date",
+            ))
+
+    # Compare chronological instants when offsets are available. If naive and
+    # aware timestamps are mixed, compare wall-clock values only as a warning.
+    comparable: list[tuple[int, datetime]] = []
+    for row_number, value in ordered_values:
+        if value.tzinfo is not None and value.utcoffset() is not None:
+            comparable.append((row_number, value.astimezone(__import__("datetime").timezone.utc).replace(tzinfo=None)))
+        else:
+            comparable.append((row_number, value))
+
+    for previous, current in zip(comparable, comparable[1:]):
+        if current[1] < previous[1]:
+            issues.append(Issue(
+                "WARNING", "TIMESTAMP_ORDER_NOT_MONOTONIC",
+                f"Timestamp moved backwards from row {previous[0]} to row {current[0]} "
+                f"({previous[1].isoformat()} -> {current[1].isoformat()}).",
+                csv_file.relative_path, current[0], "datetime",
+            ))
 
     if dates:
-        if dates != sorted(dates):
-            issues.append(Issue("WARNING", "DATE_ORDER_NOT_MONOTONIC", "Rows are not ordered by date", csv_file.relative_path))
         unique_days = sorted(set(dates))
-        # Report gaps, but do not treat weekends/holidays as data errors.
         gaps = [(left, right) for left, right in zip(unique_days, unique_days[1:]) if right - left > timedelta(days=1)]
         if gaps:
             preview = ", ".join(f"{a.isoformat()}..{b.isoformat()}" for a, b in gaps[:8])
-            issues.append(Issue("INFO", "DATE_GAPS", f"{len(gaps)} calendar gaps detected (weekends/holidays may explain them): {preview}", csv_file.relative_path))
+            issues.append(Issue(
+                "INFO", "DATE_GAPS",
+                f"{len(gaps)} calendar gaps detected (weekends/holidays may explain them): {preview}",
+                csv_file.relative_path,
+            ))
     return issues, dates
