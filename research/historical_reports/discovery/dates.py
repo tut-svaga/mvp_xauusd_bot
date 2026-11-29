@@ -99,6 +99,13 @@ def validate_dates(csv_file: CsvFile) -> tuple[list[Issue], list[date]]:
                 csv_file.relative_path, current[0], "datetime",
             ))
 
+    if dates and dates != sorted(dates):
+        issues.append(Issue(
+            "WARNING", "DATE_ORDER_NOT_MONOTONIC",
+            "Rows are not ordered by calendar date. Check source ordering before using row sequence as chronology.",
+            csv_file.relative_path,
+        ))
+
     if dates:
         unique_days = sorted(set(dates))
         gaps = [(left, right) for left, right in zip(unique_days, unique_days[1:]) if right - left > timedelta(days=1)]
