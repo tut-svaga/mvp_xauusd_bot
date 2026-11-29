@@ -61,19 +61,23 @@ def resolve_utc_timestamp(
                 return utc_value, "date+time", "KNOWN_UTC"
         return None, "", "MISSING_OR_INVALID"
 
-    # Use the best available source, but do not silently replace an explicit
-    # malformed UTC field with a different timestamp source.
-    field, parsed = parsed_candidates[0]
-    utc_value = _as_utc(parsed, field=field)
-    if utc_value is None:
+    # A midnight-only field can be a date placeholder. If another source
+    # provides a non-midnight timestamp with an explicit offset, prefer that
+    # real instant; otherwise retain the row as ambiguous rather than inventing
+    # a publication time.
+    saw_midnight = False
+    for field, parsed in parsed_candidates:
         if _is_midnight(parsed) and not allow_midnight:
-            return None, field, "AMBIGUOUS_MIDNIGHT"
-        return None, field, "TIMEZONE_UNKNOWN"
+            saw_midnight = True
+            continue
+        utc_value = _as_utc(parsed, field=field)
+        if utc_value is None:
+            continue
+        return utc_value, field, "KNOWN_UTC"
 
-    if _is_midnight(parsed) and not allow_midnight:
-        return None, field, "AMBIGUOUS_MIDNIGHT"
-
-    return utc_value, field, "KNOWN_UTC"
+    if saw_midnight:
+        return None, parsed_candidates[0][0], "AMBIGUOUS_MIDNIGHT"
+    return None, parsed_candidates[0][0], "TIMEZONE_UNKNOWN"
 
 
 def utc_iso(value: datetime) -> str:
