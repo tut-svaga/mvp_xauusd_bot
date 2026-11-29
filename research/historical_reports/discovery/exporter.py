@@ -92,7 +92,9 @@ def _markdown(result: DiscoveryResult, summary: dict[str, Any]) -> str:
         "- Discovery does not modify source CSVs or quote files.",
         "- timestamp_inventory.csv records per-file UTC time coverage.",
         "- event_registry.csv preserves every source event row, including rows with unknown time, and labels isolated/co-releases when UTC is reliable.",
-        "- release_groups.csv groups distinct events published in the same UTC minute.",
+        "- release_groups.csv groups economic events published in the same UTC minute; holiday and time-change context is excluded.",
+        "- calendar_context.csv preserves holiday and daylight-saving records separately.",
+        "- value_profile.csv classifies Actual/Forecast/Previous as numeric, multi-numeric, text, placeholder or missing without assuming text is invalid.",
         "- duplicate_candidates.csv lists cross-file duplicate candidates; it never deletes rows.",
         "- Catalog metadata can be refreshed separately with catalog_repair.py after reviewing its plan.", ""
     ]
@@ -122,6 +124,8 @@ def export_result(result: DiscoveryResult, output_dir: Path) -> None:
     _write_csv(output_dir / "event_registry.csv", result.event_registry_rows)
     _write_csv(output_dir / "release_groups.csv", result.release_group_rows)
     _write_csv(output_dir / "duplicate_candidates.csv", result.duplicate_candidate_rows)
+    _write_csv(output_dir / "calendar_context.csv", result.calendar_context_rows)
+    _write_csv(output_dir / "value_profile.csv", result.value_profile_rows)
     _write_csv(output_dir / "catalog_comparison.csv", result.catalog_rows)
     _write_csv(output_dir / "manifest_check.csv", result.manifest_rows)
     _write_csv(output_dir / "auxiliary_sources.csv", result.auxiliary_rows)
