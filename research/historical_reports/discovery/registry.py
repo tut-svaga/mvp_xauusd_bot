@@ -33,7 +33,7 @@ def build_registry(
     files: list[CsvFile],
     *,
     allow_midnight: bool = False,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Return per-file inventory, every event row, co-releases, duplicates, calendar context and summary.
 
     Co-release groups use exact UTC minute + distinct currency/event identities.
@@ -69,6 +69,10 @@ def build_registry(
                     "event_class": "CALENDAR_CONTEXT" if is_calendar_context(event_name) else "ECONOMIC_EVENT",
                     "date": values.get("date", ""), "time": values.get("time", ""),
                     "timestamp_source": timestamp_source, "timestamp_status": status,
+                    "source_datetime_utc": values.get("datetime_utc", ""),
+                    "source_datetime_local": values.get("datetime_local", ""),
+                    "source_datetime": values.get("datetime", ""),
+                    "source_date_time": values.get("date_time", ""),
                     "timestamp_utc": "", "release_group_id": "", "release_event_count": "",
                     "release_minute_utc": "", "is_isolated_release": "", "actual": values.get("actual", ""),
                     "forecast": values.get("forecast", ""), "previous": values.get("previous", ""),
@@ -112,6 +116,10 @@ def build_registry(
                 "event_class": "CALENDAR_CONTEXT" if is_calendar_context(row["event"]) else "ECONOMIC_EVENT",
                 "date": row["date"], "time": row["time"],
                 "timestamp_source": row["timestamp_source"], "timestamp_status": row["timestamp_status"],
+                "source_datetime_utc": values.get("datetime_utc", ""),
+                "source_datetime_local": values.get("datetime_local", ""),
+                "source_datetime": values.get("datetime", ""),
+                "source_date_time": values.get("date_time", ""),
                 "timestamp_utc": row["timestamp_utc"], "release_minute_utc": timestamp_key,
                 "release_group_id": "", "release_event_count": "", "is_isolated_release": "",
                 "actual": row["actual"], "forecast": row["forecast"], "previous": row["previous"],
@@ -140,6 +148,7 @@ def build_registry(
             "currencies": "; ".join(f"{key}:{value}" for key, value in sorted(file_currencies.items())),
             "known_utc": file_status.get("KNOWN_UTC", 0),
             "ambiguous_midnight": file_status.get("AMBIGUOUS_MIDNIGHT", 0),
+            "end_of_day_placeholder": file_status.get("END_OF_DAY_PLACEHOLDER", 0),
             "date_only": file_status.get("DATE_ONLY", 0),
             "timezone_unknown": file_status.get("TIMEZONE_UNKNOWN", 0),
             "missing_or_invalid": file_status.get("MISSING_OR_INVALID", 0),
@@ -218,5 +227,7 @@ def build_registry(
         "currency_counts_for_timed_rows": dict(sorted(global_currencies.items())),
         "timestamp_standard": "ISO-8601 UTC; datetime_utc is canonical; local/source values are retained as provenance",
         "midnight_policy": "Midnight-only timestamps are ambiguous by default and excluded from timed groups",
+        "end_of_day_placeholder_rows": global_status.get("END_OF_DAY_PLACEHOLDER", 0),
+        "end_of_day_policy": "23:59:59 source sentinels are excluded from timed groups and retained with source timestamp provenance",
     }
     return timestamp_inventory, event_registry_rows, co_release_rows, duplicate_rows, calendar_context_rows, summary
