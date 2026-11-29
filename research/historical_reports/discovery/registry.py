@@ -58,7 +58,7 @@ def build_registry(
                     "date": values.get("date", ""), "time": values.get("time", ""),
                     "timestamp_source": timestamp_source, "timestamp_status": status,
                     "timestamp_utc": "", "release_group_id": "", "release_event_count": "",
-                    "is_isolated_release": "", "actual": values.get("actual", ""),
+                    "release_minute_utc": "", "is_isolated_release": "", "actual": values.get("actual", ""),
                     "forecast": values.get("forecast", ""), "previous": values.get("previous", ""),
                 })
                 continue
@@ -84,6 +84,16 @@ def build_registry(
                 "date": values.get("date", ""), "time": values.get("time", ""),
                 "timestamp_source": timestamp_source, "timestamp_status": status,
             }
+            event_registry_rows.append({
+                "event_ref": row["event_ref"], "source_file": row["source_file"],
+                "row": row["row"], "category": row["category"],
+                "currency": row["currency"], "event": row["event"],
+                "date": row["date"], "time": row["time"],
+                "timestamp_source": row["timestamp_source"], "timestamp_status": row["timestamp_status"],
+                "timestamp_utc": row["timestamp_utc"], "release_minute_utc": timestamp_key,
+                "release_group_id": "", "release_event_count": "", "is_isolated_release": "",
+                "actual": row["actual"], "forecast": row["forecast"], "previous": row["previous"],
+            })
             if currency and normalized_event:
                 records_by_minute[timestamp_key].append(row)
                 duplicate_key = (
@@ -134,20 +144,12 @@ def build_registry(
             "is_multi_currency": len(currencies) > 1,
         })
 
-    for timestamp_key, rows in sorted(records_by_minute.items()):
-        for row in rows:
-            event_registry_rows.append({
-                "event_ref": row["event_ref"], "source_file": row["source_file"],
-                "row": row["row"], "category": row["category"],
-                "currency": row["currency"], "event": row["event"],
-                "date": row["date"], "time": row["time"],
-                "timestamp_source": row["timestamp_source"], "timestamp_status": row["timestamp_status"],
-                "timestamp_utc": row["timestamp_utc"],
-                "release_group_id": group_ids[timestamp_key],
-                "release_event_count": event_counts[timestamp_key],
-                "is_isolated_release": event_counts[timestamp_key] == 1,
-                "actual": row["actual"], "forecast": row["forecast"], "previous": row["previous"],
-            })
+    for registry_row in event_registry_rows:
+        minute_key = registry_row.get("release_minute_utc", "")
+        if minute_key and minute_key in event_counts and registry_row.get("currency") and normalize_name(registry_row.get("event", "")):
+            registry_row["release_group_id"] = group_ids[minute_key]
+            registry_row["release_event_count"] = event_counts[minute_key]
+            registry_row["is_isolated_release"] = event_counts[minute_key] == 1
 
     # Preserve source-file/row ordering in the event registry for easier review.
     event_registry_rows.sort(key=lambda row: (row["source_file"], int(row["row"])))
