@@ -42,6 +42,9 @@ def _file_row(item: FileReport) -> dict[str, Any]:
         "first_date_seen": item.first_date, "last_date_seen": item.last_date,
         "timestamp_sources": _counter(item.timestamp_sources),
         "timezone_offsets": _counter(item.timezone_offsets),
+        "missing_actual_rows": item.missing_values.get("actual", 0),
+        "missing_forecast_rows": item.missing_values.get("forecast", 0),
+        "missing_previous_rows": item.missing_values.get("previous", 0),
         "status": item.status,
         "issues": _issue_summary(item.issues),
         "read_error": item.read_error,
@@ -95,6 +98,21 @@ def export_result(result: DiscoveryResult, output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     summary = result.summary()
     _write_csv(output_dir / "report_inventory.csv", [_file_row(item) for item in result.files])
+    issue_rows = [
+        {
+            "severity": issue.severity, "code": issue.code, "file": issue.file,
+            "row": issue.row, "field": issue.field, "message": issue.message,
+        }
+        for item in result.files for issue in item.issues
+    ]
+    issue_rows.extend(
+        {
+            "severity": issue.severity, "code": issue.code, "file": issue.file,
+            "row": issue.row, "field": issue.field, "message": issue.message,
+        }
+        for issue in result.issues
+    )
+    _write_csv(output_dir / "event_issues.csv", issue_rows)
     _write_csv(output_dir / "catalog_comparison.csv", result.catalog_rows)
     _write_csv(output_dir / "manifest_check.csv", result.manifest_rows)
     _write_csv(output_dir / "auxiliary_sources.csv", result.auxiliary_rows)
