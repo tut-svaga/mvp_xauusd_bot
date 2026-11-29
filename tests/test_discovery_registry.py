@@ -43,6 +43,16 @@ class TimestampResolutionTests(unittest.TestCase):
         self.assertIsNone(value)
         self.assertEqual(status, "DATE_ONLY")
 
+    def test_end_of_day_sentinel_is_not_a_release_time(self):
+        value, source, status = resolve_utc_timestamp({
+            "datetime_utc": "2024-01-02T20:29:59+00:00",
+            "datetime": "2024-01-02T23:59:59+03:30",
+            "datetime_local": "2024-01-02T23:59:59+03:30",
+        })
+        self.assertIsNone(value)
+        self.assertEqual(source, "datetime")
+        self.assertEqual(status, "END_OF_DAY_PLACEHOLDER")
+
 
 class RegistryTests(unittest.TestCase):
     def test_calendar_context_is_not_an_economic_release(self):
