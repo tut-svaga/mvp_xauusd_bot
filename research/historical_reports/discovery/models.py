@@ -125,6 +125,7 @@ class DiscoveryResult:
             "mixed_currency_files": sum(len(item.currencies) > 1 for item in self.files),
             "release_groups_with_multiple_events": len(self.release_group_rows),
             "timestamp_registry": self.registry_summary,
+            "event_registry_rows": len(self.event_registry_rows),
             "catalog_issue_count": sum(row.get("status") != "OK" for row in self.catalog_rows),
             "catalog_metadata_mismatch_count": sum(
                 "DATE_RANGE_MISMATCH" in row.get("metadata_status", "")
