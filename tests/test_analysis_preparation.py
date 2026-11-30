@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from research.historical_reports.discovery.analysis_series import resolve_event_identity
-from research.historical_reports.discovery.analysis_time import resolve_analysis_time
+from research.historical_reports.discovery.analysis_time import load_date_reference, resolve_analysis_time
 from research.historical_reports.discovery.analysis_values import parse_value
 from research.historical_reports.discovery.prepare_analysis import prepare_analysis_data
 
@@ -82,6 +82,24 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(result["analysis_date_source"], "2025-01-30")
         self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
         self.assertEqual(result["time_reference_source"], "official-calendar")
+
+    def test_trading_economics_reference_loader_uses_only_exact_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "calendar.csv"
+            path.write_text(
+                "Date,Currency,Event,Actual,Forecast,Previous,DateSpan,Source,SourceURL\\n"
+                "1/30/2025 1:30:00 PM,USD,Core PCE Price Index,0.3%,0.2%,0.2%,0,BLS,https://www.bls.gov/\\n"
+                "1/31/2025 1:30:00 PM,USD,Core PCE Price Index,0.4%,0.2%,0.2%,1,BLS,https://www.bls.gov/\\n",
+                encoding="utf-8",
+            )
+            references = load_date_reference(path)
+            self.assertEqual(len(references), 1)
+            result = resolve_analysis_time({
+                "date": "2025-01-31", "currency": "USD",
+                "actual": "0.3%", "forecast": "0.2%", "previous": "0.2%",
+            }, event_name="Core PCE Price Index m/m", reference_rows=references)
+            self.assertEqual(result["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
+            self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
 
     def test_conflicting_timestamps_are_not_silently_overwritten(self):
         result = resolve_analysis_time({
