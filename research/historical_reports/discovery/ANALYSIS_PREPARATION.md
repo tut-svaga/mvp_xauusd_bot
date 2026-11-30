@@ -52,3 +52,27 @@ Use a new output folder for each run. The command refuses to overwrite a non-emp
 ## Historical Analysis input
 
 For intraday M1 event studies, filter `event_class == ECONOMIC_EVENT` and `is_intraday_usable == YES`, then align `analysis_timestamp_utc` to XAUUSD quotes. For daily studies, use `is_daily_usable == YES` and retain the `date_basis` distinction. Group by `series_key`, not source filename alone.
+## CLI options
+
+```powershell
+py -3 -m research.historical_reports.discovery.prepare_analysis --help
+
+# Concise summary (default)
+py -3 -m research.historical_reports.discovery.prepare_analysis `
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
+  --output-dir "artifacts\research\analysis_ready\run_002"
+
+# Full JSON summary
+py -3 -m research.historical_reports.discovery.prepare_analysis `
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
+  --output-dir "artifacts\research\analysis_ready\run_002" `
+  --json-summary
+
+# Allow writing into an existing non-empty output directory
+py -3 -m research.historical_reports.discovery.prepare_analysis `
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
+  --output-dir "artifacts\research\analysis_ready\run_002" `
+  --overwrite
+```
+
+The command exits with code `0` on success and `1` on handled input/output errors. `--overwrite` allows replacing generated files with matching names; unrelated files in the folder are not automatically cleaned.
