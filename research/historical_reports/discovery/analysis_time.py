@@ -18,7 +18,9 @@ MISSING = {"", "-", "—", "–", "n/a", "na", "none", "null", "tba", "tentative
 DATE_FORMATS = (
     "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d",
     "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y",
+    "%m/%d/%Y %I:%M:%S %p", "%m/%d/%Y %I:%M %p",
     "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
+    "%d/%m/%Y %I:%M:%S %p", "%d/%m/%Y %I:%M %p",
 )
 
 
@@ -104,7 +106,9 @@ def load_date_reference(path: Path | None) -> list[dict[str, str]]:
             url = row.get("sourceurl", row.get("source_url", ""))
             source = row.get("source", row.get("sourcename", "")) or "reference_csv"
             span = row.get("datespan", "")
-            te_exact = span == "0" and "tradingeconomics.com" in url.casefold()
+            # Trading Economics DateSpan=0 means Date's UTC date and time are known.
+            # SourceURL points to the official releasing institution, not to TE itself.
+            te_exact = span == "0" and bool(url)
             curated = row.get("verified", "").casefold() in {"yes", "true", "1", "verified"} and bool(url or row.get("source"))
             if not currency or not event or not (te_exact or curated):
                 continue
