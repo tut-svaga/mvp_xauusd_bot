@@ -15,7 +15,7 @@ from .scanner import discover_csv_files, scan_csv
 from .analysis_series import (
     _currency_status, _event_key, _frequency_from_file, _is_context, resolve_event_identity,
 )
-from .analysis_time import resolve_analysis_time
+from .analysis_time import load_date_reference, resolve_analysis_time
 from .analysis_values import (
     VALUE_FIELDS, _append_components, _component_differences, _numeric_difference, parse_value,
 )
@@ -40,7 +40,7 @@ def _safe_write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrite: bool = False) -> dict[str, Any]:
+def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrite: bool = False, date_reference: Path | None = None) -> dict[str, Any]:
     source_root = economic_data_dir.expanduser().resolve()
     target = output_dir.expanduser().resolve()
     if not source_root.is_dir():
@@ -48,6 +48,8 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
     if target.exists() and any(target.iterdir()) and not overwrite:
         raise FileExistsError(f"Output directory is not empty: {target}. Choose a new directory or pass --overwrite.")
 
+    reference_path = date_reference.expanduser().resolve() if date_reference is not None else None
+    reference_rows = load_date_reference(reference_path)
     paths = discover_csv_files(source_root)
     if not paths:
         raise ValueError(f"No report CSV files discovered in {source_root}")
@@ -81,10 +83,12 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
             total_rows += 1
             values = record.values
             identity = resolve_event_identity(relative, values)
-            time_info = resolve_analysis_time(values)
             currency = (values.get("currency") or "").strip().upper()
             currency_status = _currency_status(currency)
             event_name = identity["event_name"]
+            time_info = resolve_analysis_time(
+                values, event_name=event_name, reference_rows=reference_rows,
+            )
             event_class = "CALENDAR_CONTEXT" if _is_context(event_name) else "ECONOMIC_EVENT"
             frequency = identity["frequency"]
             series_key = _event_key(currency, event_name, frequency)
@@ -117,6 +121,12 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                 "series_key": series_key,
                 **time_info,
                 "source_date_raw": values.get("date", ""),
+                "date_corrected": time_info.get("analysis_date_source", ""),
+                "date_original": time_info.get("date_original", values.get("date", "")),
+                "date_correction_status": time_info.get("date_correction_status", ""),
+                "date_correction_reason": time_info.get("date_correction_reason", ""),
+                "time_reference_source": time_info.get("time_reference_source", ""),
+                "time_reference_url": time_info.get("time_reference_url", ""),
                 "source_time_raw": values.get("time", ""),
                 "source_datetime_utc": values.get("datetime_utc", ""),
                 "source_datetime_local": values.get("datetime_local", ""),
@@ -159,8 +169,17 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
             counts[f"currency_status:{currency_status}"] += 1
             counts[f"timestamp:{time_info['timestamp_status']}"] += 1
             counts["unresolved_timestamp_conflict_rows"] += time_info.get("timestamp_conflict_class") == "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE"
-            counts["resolved_local_timestamp_mismatch_rows"] += time_info.get("timestamp_conflict_class") == "LOCAL_FIELD_DIFFERS_CANONICAL_UTC"
-            counts["date_conflict_rows"] += time_info.get("date_check_status", "").endswith("REVIEW")
+            counts["resolved_local_timestamp_mismatch_rows"] += time_info.get("timestamp_conflict_class") in {
+                "LOCAL_FIELD_DIFFERS_CANONICAL_UTC", "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED",
+            }
+            counts[f"date_correction:{time_info.get('date_correction_status', 'MISSING_DATE')}"] += 1
+            counts["corrected_date_rows"] += str(time_info.get("date_correction_status", "")).startswith("CORRECTED_")
+            counts["reconstructed_date_rows"] += str(time_info.get("date_correction_status", "")).startswith("RECONSTRUCTED_")
+            counts["unresolved_date_rows"] += str(time_info.get("date_correction_status", "")).startswith("UNRESOLVED_")
+            counts["date_conflict_rows"] += (
+                time_info.get("date_check_status", "").endswith("REVIEW")
+                or str(time_info.get("date_correction_status", "")).startswith("UNRESOLVED_")
+            )
             counts["missing_event_name"] += not bool(event_name)
             counts["unresolved_event_name"] += identity["event_resolution"] == "HEADER_CONFLICT_UNRESOLVED"
             counts["unknown_frequency_rows"] += frequency == "UNKNOWN"
@@ -214,23 +233,34 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
             for field in VALUE_FIELDS:
                 _append_components(component_rows, event_ref, field, parsed_values[field])
 
-            if time_info["date_check_status"] in {"DATE_CONFLICT_REVIEW", "DATE_TIME_CONFLICT_REVIEW"}:
+            correction_status = time_info.get("date_correction_status", "MISSING_DATE")
+            if correction_status.startswith(("CORRECTED_", "RECONSTRUCTED_")):
                 issues.append({
-                    "severity": "WARNING", "code": time_info["date_check_status"],
+                    "severity": "INFO", "code": correction_status,
                     "source_file": relative, "source_row": record.row_number,
-                    "field": "date/time", "message": "Source date does not reconcile with available timestamp fields; canonical timestamp retained separately.",
-                })
-            if time_info["timestamp_conflict"] == "YES":
-                locally_resolved = time_info.get("timestamp_conflict_class") == "LOCAL_FIELD_DIFFERS_CANONICAL_UTC"
-                issues.append({
-                    "severity": "INFO" if locally_resolved else "WARNING",
-                    "code": "LOCAL_TIMESTAMP_FIELD_IGNORED_UTC_CANONICAL" if locally_resolved else "TIMESTAMP_SOURCE_CONFLICT",
-                    "source_file": relative, "source_row": record.row_number,
-                    "field": "datetime_local" if locally_resolved else "datetime",
+                    "field": "date",
                     "message": (
-                        "datetime_utc and datetime agree, and date+time corroborates them; the inconsistent datetime_local field is ignored for analysis. Source values are retained."
-                        if locally_resolved else
-                        "Timestamp fields disagree as instants; the priority source field was used, but manual review is required. All source values were preserved."
+                        f"Derived release date: {time_info.get('date_original', '')!r} -> "
+                        f"{time_info.get('analysis_date_source', '')!r}. "
+                        f"{time_info.get('date_correction_reason', '')}"
+                    ),
+                })
+            elif correction_status.startswith("UNRESOLVED_"):
+                issues.append({
+                    "severity": "WARNING", "code": correction_status,
+                    "source_file": relative, "source_row": record.row_number,
+                    "field": "date/time", "message": time_info.get("date_correction_reason", ""),
+                })
+            if time_info.get("timestamp_conflict") == "YES":
+                resolved_outlier = time_info.get("timestamp_conflict_class") == "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED"
+                issues.append({
+                    "severity": "INFO" if resolved_outlier else "WARNING",
+                    "code": "TIMESTAMP_OUTLIER_IGNORED" if resolved_outlier else "TIMESTAMP_SOURCE_CONFLICT",
+                    "source_file": relative, "source_row": record.row_number,
+                    "field": "datetime", "message": (
+                        "A minority timestamp field was ignored because multiple independent fields agreed on the canonical UTC instant."
+                        if resolved_outlier else
+                        "Timestamp fields disagree; no exact instant was selected without corroborating evidence. Raw values are preserved."
                     ),
                 })
             if not event_name:
@@ -275,41 +305,40 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                     "previous_raw": values.get("previous", ""),
                     "routing_status": "SEPARATE_FREQUENCY_SERIES" if frequency in {"M/M", "Q/Q", "Y/Y"} else "FREQUENCY_UNSPECIFIED",
                 })
-            # Date log records all rows where analysis must retain a date-only
-            # interpretation or the UTC calendar date differs from source date.
-            source_date_differs = bool(
-                time_info["analysis_date_utc"] and time_info["analysis_date_source"]
-                and time_info["analysis_date_utc"] != time_info["analysis_date_source"]
-            )
-            if (
-                time_info["timestamp_status"] != "KNOWN_UTC"
-                or source_date_differs
-                or time_info["timestamp_conflict"] == "YES"
-            ):
-                if time_info.get("timestamp_conflict_class") == "LOCAL_FIELD_DIFFERS_CANONICAL_UTC":
-                    repair_action = "USE_UTC_TIMESTAMP_IGNORE_LOCAL_FIELD"
-                    repair_reason = "datetime_utc and datetime agree, and date+time corroborates them; the inconsistent datetime_local field is ignored."
-                elif time_info["analysis_timestamp_utc"]:
-                    repair_action = "DERIVE_CANONICAL_UTC_DATE_AND_TIME"
-                    repair_reason = "An explicit timestamp offset was converted to UTC; source calendar date is preserved separately."
+            # Audit every non-trivial date/time decision, especially actual date repairs.
+            if correction_status != "UNCHANGED" or time_info.get("timestamp_conflict") == "YES":
+                if correction_status.startswith("CORRECTED_"):
+                    repair_action = "CORRECT_DATE_IN_DERIVED_DATASET"
+                elif correction_status.startswith("RECONSTRUCTED_"):
+                    repair_action = "RECONSTRUCT_MISSING_DATE_IN_DERIVED_DATASET"
+                elif correction_status.startswith("UNRESOLVED_"):
+                    repair_action = "KEEP_ORIGINAL_DATE_UNRESOLVED"
+                elif correction_status.startswith("DATE_ONLY_"):
+                    repair_action = "KEEP_DATE_ONLY_NO_EXACT_TIME"
                 else:
-                    repair_action = "RETAIN_DATE_ONLY_NO_EXACT_RELEASE_TIME"
-                    repair_reason = "Only a date, midnight placeholder, or end-of-day placeholder is available; no exact UTC release time is inferred."
+                    repair_action = "NORMALIZE_TIMESTAMP_OR_RETAIN_SOURCE_DATE"
                 date_repairs.append({
                     "event_ref": event_ref, "source_file": relative, "source_row": record.row_number,
-                    "source_date": values.get("date", ""), "source_time": values.get("time", ""),
-                    "source_datetime_utc": values.get("datetime_utc", ""),
-                    "source_datetime_local": values.get("datetime_local", ""),
-                    "timestamp_source": time_info["timestamp_source"],
-                    "timestamp_status": time_info["timestamp_status"],
+                    "source_date_original": time_info.get("date_original", values.get("date", "")),
+                    "source_time": values.get("time", ""),
+                    "corrected_date_for_analysis": time_info.get("analysis_date_source", ""),
+                    "analysis_timestamp_utc": time_info.get("analysis_timestamp_utc", ""),
+                    "analysis_date_utc": time_info.get("analysis_date_utc", ""),
+                    "timestamp_source": time_info.get("timestamp_source", ""),
+                    "timestamp_status": time_info.get("timestamp_status", ""),
+                    "timestamp_confidence": time_info.get("timestamp_confidence", ""),
                     "timestamp_conflict_class": time_info.get("timestamp_conflict_class", "NONE"),
-                    "date_check_status": time_info["date_check_status"],
-                    "analysis_timestamp_utc": time_info["analysis_timestamp_utc"],
-                    "analysis_date_utc": time_info["analysis_date_utc"],
-                    "analysis_date_source": time_info["analysis_date_source"],
-                    "date_basis": time_info["date_basis"],
-                    "action": repair_action, "reason": repair_reason,
-                    "requires_manual_review": "YES" if time_info["date_check_status"].endswith("REVIEW") or time_info.get("timestamp_conflict_class") == "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE" else "NO",
+                    "date_correction_status": correction_status,
+                    "date_check_status": time_info.get("date_check_status", ""),
+                    "date_basis": time_info.get("date_basis", ""),
+                    "reference_source": time_info.get("time_reference_source", ""),
+                    "reference_url": time_info.get("time_reference_url", ""),
+                    "action": repair_action,
+                    "reason": time_info.get("date_correction_reason", ""),
+                    "requires_manual_review": "YES" if (
+                        correction_status.startswith("UNRESOLVED_")
+                        or time_info.get("timestamp_conflict_class") == "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE"
+                    ) else "NO",
                 })
 
     report_readiness: list[dict[str, Any]] = []
@@ -540,12 +569,23 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "numeric_surprise_rows": sum(bool(row["surprise_numeric"]) for row in analysis_rows),
         "composite_value_rows": sum(any(row[f"{field}_type"] == "MULTI_NUMERIC" for field in VALUE_FIELDS) for row in analysis_rows),
         "date_repair_log_rows": len(date_repairs), "report_reassignment_rows": len(reassignments),
+        "date_reference": {
+            "path": str(reference_path) if reference_path else "",
+            "records_loaded": len(reference_rows),
+            "status": "LOADED" if reference_rows else ("NOT_CONFIGURED" if reference_path is None else "NO_EXACT_MATCHING_ROWS"),
+        },
+        "corrected_date_rows": sum(str(row.get("date_correction_status", "")).startswith("CORRECTED_") for row in analysis_rows),
+        "reconstructed_date_rows": sum(str(row.get("date_correction_status", "")).startswith("RECONSTRUCTED_") for row in analysis_rows),
+        "unresolved_date_rows": sum(str(row.get("date_correction_status", "")).startswith("UNRESOLVED_") for row in analysis_rows),
+        "date_correction_status_counts": dict(sorted(Counter(row.get("date_correction_status", "") for row in analysis_rows).items())),
         "cpi_rows": len(cpi_audit), "preparation_issue_count": len(issues),
         "raw_sources_modified": False,
         "policy": {
             "canonical_time": "UTC; explicit offsets converted; naive local times are not assigned zones",
             "unknown_time": "midnight and 23:59:59 placeholders are retained as date-only, not assigned exact release instants",
-            "date_handling": "source calendar date and UTC date are stored separately; no silent date overwrites",
+            "date_handling": "derived source-calendar dates are corrected only from corroborating timestamp fields or an exact verified reference; original source dates are retained",
+            "unresolved_dates": "date conflicts without enough evidence remain unresolved and are excluded from intraday eligibility",
+            "reference_matching": "exact currency + event + available Actual/Forecast/Previous values; ambiguous matches are rejected",
             "value_handling": "raw values retained; scalar numbers normalized; multi-values split positionally; categorical values retained",
             "series_routing": "event-name frequency takes precedence over filename frequency when explicitly present",
             "deduplication": "no events are deleted or deduplicated",
@@ -563,7 +603,8 @@ This is a derived dataset. The original source CSV files are read-only and are n
 - `duplicate_candidates.csv`: identical cross-file candidates. No row is deleted automatically.
 - `value_schema.csv`: Actual/Forecast/Previous data types, units, and composite-component profiles per series.
 
-- `date_repair_log.csv`: explicit, auditable timestamp/date decisions; no guessed timezone is applied.
+- `date_repair_log.csv`: explicit, auditable date corrections, reference matches and unresolved cases; no guessed timezone is applied.
+- `analysis_events.csv` contains both `source_date_raw` and `date_corrected`; downstream studies must use `analysis_date_source` and `analysis_timestamp_utc`, never the raw date.
 - `report_reassignments.csv`: report rows routed by event identity and frequency, with source provenance.
 - `cpi_series_audit.csv`: CPI family and frequency review, including q/q versus m/m conflicts.
 - `value_components.csv`: parsed components of composite values, preserving original text.
@@ -598,6 +639,12 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="Destination directory for the generated analysis-ready dataset.",
     )
     parser.add_argument(
+        "--date-reference",
+        type=Path,
+        default=None,
+        help="Optional exact, verified historical release timestamp CSV.",
+    )
+    parser.add_argument(
         "--overwrite",
         action="store_true",
         help="Allow writing into an existing non-empty output directory.",
@@ -620,6 +667,7 @@ def main(argv: list[str] | None = None) -> int:
             args.economic_data_dir,
             args.output_dir,
             overwrite=args.overwrite,
+            date_reference=args.date_reference,
         )
     except (FileNotFoundError, FileExistsError, ValueError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -637,6 +685,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Reports:                   {summary['report_count']}")
         print(f"Co-release groups:         {summary['co_release_group_count']}")
         print(f"Preparation issues:        {summary['preparation_issue_count']}")
+        print(f"Corrected dates:           {summary['corrected_date_rows']}")
+        print(f"Reconstructed dates:       {summary['reconstructed_date_rows']}")
+        print(f"Unresolved dates:          {summary['unresolved_date_rows']}")
+        print(f"Verified reference rows:   {summary['date_reference']['records_loaded']}")
+
         print(f"Intraday-usable rows:      {summary['intraday_usable_rows']}")
         print(f"Daily-usable rows:          {summary['daily_usable_rows']}")
         print(f"Output directory:          {summary['output_dir']}")
