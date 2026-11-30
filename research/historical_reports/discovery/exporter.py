@@ -82,15 +82,25 @@ def _markdown(result: DiscoveryResult, summary: dict[str, Any]) -> str:
             lines.append(f"Only the first 60 of {len(flagged)} files are shown; see report_inventory.csv.")
     else:
         lines.append("No file-level warnings or errors were detected.")
+    registry = summary.get("timestamp_registry") or {}
     lines += [
+        "", "## Date correction", "",
+        f"- Dates corrected from corroborating timestamp fields: **{registry.get('corrected_date_rows', 0)}**",
+        f"- Date conflicts unresolved: **{registry.get('unresolved_date_rows', 0)}**",
+        f"- Rows resolved from verified date references: **{registry.get('verified_reference_rows_used', 0)}**",
+        f"- Reference configuration: **{registry.get('date_reference', {}).get('status', 'NOT_CONFIGURED')}**",
+        "",
         "", "## Timestamp handling", "",
         "- Midnight-only timestamps and date-only records are informational; their publication time is unknown.",
         "- Missing or unparseable dates remain warnings.",
-        "- Timezone offsets are recorded, not silently converted or assumed.",
-        "- A naive value in a field named datetime_utc is labelled UTC_IMPLICIT.",
+        "- Explicit timezone offsets are converted to canonical UTC; naive local wall times are never assigned a timezone.",
+        "- A naive value in a field named datetime_utc is interpreted as UTC by that field's contract and is labelled in the timestamp provenance.",
+        "- Source calendar dates are corrected in derived output only when independent timestamp fields agree or an exact verified date-reference row matches currency, event and reported values.",
+        "- Original date/time values remain available in event_registry.csv; date_correction_status and date_correction_reason record every correction or unresolved conflict.",
         "- Calendar gaps are informational: weekends and holidays may explain them.",
         "- Discovery does not modify source CSVs or quote files.",
-        "- timestamp_inventory.csv records per-file UTC time coverage.",
+        "- timestamp_inventory.csv records per-file UTC time coverage and date-correction counts.",
+        "- event_registry.csv includes source_date_raw, analysis_date_source, analysis_date_utc, date_correction_status and the reference URL used, where applicable.",
         "- event_registry.csv preserves every source event row, including rows with unknown time, and labels isolated/co-releases when UTC is reliable.",
         "- release_groups.csv groups economic events published in the same UTC minute; holiday and time-change context is excluded.",
         "- calendar_context.csv preserves holiday and daylight-saving records separately.",
