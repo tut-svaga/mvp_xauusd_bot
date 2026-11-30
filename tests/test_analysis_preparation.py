@@ -83,6 +83,25 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
         self.assertEqual(result["time_reference_source"], "official-calendar")
 
+    def test_forex_factory_cache_explicit_datetime_is_usable_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "forex_factory_cache.csv"
+            path.write_text(
+                "DateTime,Currency,Impact,Event,Actual,Forecast,Previous,Detail\n"
+                "2025-01-30T15:30:00+02:00,USD,High Impact Expected,Core PCE Price Index,0.3%,0.2%,0.2%,Source: BEA\n"
+                "2025-01-30T23:59:59+02:00,USD,Non-Economic,Bank Holiday,,,,Holiday\n",
+                encoding="utf-8",
+            )
+            references = load_date_reference(path)
+            self.assertEqual(len(references), 1)
+            result = resolve_analysis_time({
+                "date": "2025-01-31", "currency": "USD",
+                "actual": "0.3%", "forecast": "0.2%", "previous": "0.2%",
+            }, event_name="Core PCE Price Index m/m", reference_rows=references)
+            self.assertEqual(result["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
+            self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
+            self.assertEqual(result["time_reference_source"], "forex_factory_cache")
+
     def test_trading_economics_reference_loader_uses_only_exact_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "calendar.csv"
