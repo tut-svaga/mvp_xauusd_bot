@@ -10,7 +10,7 @@ CSV files.
 - Explicit offsets in legacy DateTime/datetime values are converted to UTC.
 - Naive local timestamps are not assigned a timezone.
 - Source dates are retained, while derived analysis dates are corrected only
-  when independent timestamp fields agree or an exact verified date-reference
+  when independent timestamp fields agree or an exact date-reference
   row matches currency, event and reported values.
 - Date-only, midnight-only and 23:59:59 end-of-day sentinel values are
   preserved with an explicit status and excluded from minute-level release
