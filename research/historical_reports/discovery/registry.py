@@ -5,10 +5,11 @@ import hashlib
 import re
 from collections import Counter, defaultdict
 from datetime import datetime
-from typing import Any
+from typing import Any, Iterable
 
 from .models import CsvFile
 from .timestamps import resolve_utc_timestamp, utc_iso
+from .analysis_time import resolve_analysis_time
 
 
 def normalize_name(value: str) -> str:
@@ -33,6 +34,7 @@ def build_registry(
     files: list[CsvFile],
     *,
     allow_midnight: bool = False,
+    reference_rows: Iterable[dict[str, str]] = (),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Return per-file inventory, every event row, co-releases, duplicates, calendar context and summary.
 
@@ -49,6 +51,10 @@ def build_registry(
     global_currencies: Counter[str] = Counter()
     total_rows = 0
     known_rows = 0
+    correction_statuses: Counter[str] = Counter()
+    corrected_date_rows = 0
+    unresolved_date_rows = 0
+    reference_resolved_rows = 0
 
     for csv_file in files:
         file_status: Counter[str] = Counter()
@@ -56,19 +62,45 @@ def build_registry(
         for record in csv_file.records:
             total_rows += 1
             values = record.values
-            timestamp, timestamp_source, status = resolve_utc_timestamp(values, allow_midnight=allow_midnight)
-            file_status[status] += 1
-            global_status[status] += 1
             currency = (values.get("currency") or "").strip().upper()
             event_name = (values.get("event") or values.get("event_name") or "").strip()
+            time_info = resolve_analysis_time(
+                values, event_name=event_name, reference_rows=reference_rows,
+                allow_midnight=allow_midnight,
+            )
+            timestamp_raw = time_info.get("analysis_timestamp_utc", "")
+            timestamp = datetime.fromisoformat(timestamp_raw) if timestamp_raw else None
+            timestamp_source = time_info.get("timestamp_source", "")
+            status = "KNOWN_UTC" if timestamp else {
+                "MIDNIGHT_TIME_UNCONFIRMED": "AMBIGUOUS_MIDNIGHT",
+                "TIMESTAMP_CONFLICT_REVIEW": "TIMESTAMP_CONFLICT_REVIEW",
+            }.get(time_info.get("timestamp_status", ""), time_info.get("timestamp_status", "MISSING_OR_INVALID"))
+            file_status[status] += 1
+            global_status[status] += 1
+            correction = time_info.get("date_correction_status", "MISSING_DATE")
+            correction_statuses[correction] += 1
+            corrected_date_rows += correction.startswith("CORRECTED_")
+            unresolved_date_rows += correction.startswith("UNRESOLVED_")
+            reference_resolved_rows += time_info.get("timestamp_confidence") == "VERIFIED_REFERENCE"
             if not timestamp:
                 event_registry_rows.append({
                     "event_ref": f"{csv_file.relative_path}:{record.row_number}",
                     "source_file": csv_file.relative_path, "row": record.row_number,
                     "category": csv_file.category, "currency": currency, "event": event_name,
                     "event_class": "CALENDAR_CONTEXT" if is_calendar_context(event_name) else "ECONOMIC_EVENT",
-                    "date": values.get("date", ""), "time": values.get("time", ""),
+                    "date": values.get("date", ""), "source_date_raw": values.get("date", ""),
+                    "analysis_date_source": time_info.get("analysis_date_source", ""),
+                    "analysis_date_utc": time_info.get("analysis_date_utc", ""),
+                    "date_correction_status": correction,
+                    "date_correction_reason": time_info.get("date_correction_reason", ""),
+                    "date_original": time_info.get("date_original", ""),
+                    "date_basis": time_info.get("date_basis", ""),
+                    "time": values.get("time", ""),
                     "timestamp_source": timestamp_source, "timestamp_status": status,
+                    "timestamp_confidence": time_info.get("timestamp_confidence", ""),
+                    "timestamp_conflict_class": time_info.get("timestamp_conflict_class", ""),
+                    "time_reference_source": time_info.get("time_reference_source", ""),
+                    "time_reference_url": time_info.get("time_reference_url", ""),
                     "source_datetime_utc": values.get("datetime_utc", ""),
                     "source_datetime_local": values.get("datetime_local", ""),
                     "source_datetime": values.get("datetime", ""),
@@ -106,8 +138,19 @@ def build_registry(
                 "actual": values.get("actual", ""),
                 "forecast": values.get("forecast", ""),
                 "previous": values.get("previous", ""),
-                "date": values.get("date", ""), "time": values.get("time", ""),
+                "date": values.get("date", ""), "source_date_raw": values.get("date", ""),
+                "analysis_date_source": time_info.get("analysis_date_source", ""),
+                "analysis_date_utc": time_info.get("analysis_date_utc", ""),
+                "date_correction_status": correction,
+                "date_correction_reason": time_info.get("date_correction_reason", ""),
+                "date_original": time_info.get("date_original", ""),
+                "date_basis": time_info.get("date_basis", ""),
+                "time": values.get("time", ""),
                 "timestamp_source": timestamp_source, "timestamp_status": status,
+                "timestamp_confidence": time_info.get("timestamp_confidence", ""),
+                "timestamp_conflict_class": time_info.get("timestamp_conflict_class", ""),
+                "time_reference_source": time_info.get("time_reference_source", ""),
+                "time_reference_url": time_info.get("time_reference_url", ""),
             }
             event_registry_rows.append({
                 "event_ref": row["event_ref"], "source_file": row["source_file"],
@@ -149,7 +192,9 @@ def build_registry(
             "known_utc": file_status.get("KNOWN_UTC", 0),
             "ambiguous_midnight": file_status.get("AMBIGUOUS_MIDNIGHT", 0),
             "end_of_day_placeholder": file_status.get("END_OF_DAY_PLACEHOLDER", 0),
-            "date_only": file_status.get("DATE_ONLY", 0),
+            "date_only": sum(1 for row in event_registry_rows if row.get("source_file") == csv_file.relative_path and not row.get("timestamp_utc")),
+            "corrected_date_rows": sum(1 for row in event_registry_rows if row.get("source_file") == csv_file.relative_path and str(row.get("date_correction_status", "")).startswith("CORRECTED_")),
+            "unresolved_date_rows": sum(1 for row in event_registry_rows if row.get("source_file") == csv_file.relative_path and str(row.get("date_correction_status", "")).startswith("UNRESOLVED_")),
             "timezone_unknown": file_status.get("TIMEZONE_UNKNOWN", 0),
             "missing_or_invalid": file_status.get("MISSING_OR_INVALID", 0),
             "time_coverage_pct": round(100.0 * file_status.get("KNOWN_UTC", 0) / len(csv_file.records), 2)
@@ -215,6 +260,10 @@ def build_registry(
     summary = {
         "total_rows": total_rows,
         "rows_with_known_utc_time": known_rows,
+        "corrected_date_rows": corrected_date_rows,
+        "unresolved_date_rows": unresolved_date_rows,
+        "verified_reference_rows_used": reference_resolved_rows,
+        "date_correction_status_counts": dict(sorted(correction_statuses.items())),
         "time_status_counts": dict(sorted(global_status.items())),
         "known_utc_coverage_pct": round(100.0 * known_rows / total_rows, 2) if total_rows else 0.0,
         "files_with_timestamp_inventory": len(timestamp_inventory),
@@ -226,7 +275,7 @@ def build_registry(
         "calendar_context_excluded_from_release_groups": True,
         "currency_counts_for_timed_rows": dict(sorted(global_currencies.items())),
         "timestamp_standard": "ISO-8601 UTC; datetime_utc is canonical; local/source values are retained as provenance",
-        "midnight_policy": "Midnight-only timestamps are ambiguous by default and excluded from timed groups",
+        "midnight_policy": "Midnight-only timestamps are date-only by default; exact-time eligibility requires verified reference or explicit opt-in with independent field corroboration",
         "end_of_day_placeholder_rows": global_status.get("END_OF_DAY_PLACEHOLDER", 0),
         "end_of_day_policy": "23:59:59 source sentinels are excluded from timed groups and retained with source timestamp provenance",
     }
