@@ -17,7 +17,7 @@ Use a new output folder for each run. The command refuses to overwrite a non-emp
 
 - `analysis_events.csv`: one row per source record, with source provenance, canonical UTC fields, event identity, typed values, and eligibility flags.
 - `report_readiness.csv`: analysis capabilities and restrictions for every source report.
-- `series_registry.csv`: canonical event series keyed by currency, name, and frequency.
+- `series_registry.csv`: canonical event series keyed by currency, name, and measurement frequency; publication cadence is separate.
 - `release_groups.csv`: distinct economic releases sharing the same UTC minute.
 - `duplicate_candidates.csv`: cross-file copies for review; nothing is deleted.
 - `value_schema.csv` and `value_components.csv`: value types, units, and positional components.
@@ -32,10 +32,10 @@ Use a new output folder for each run. The command refuses to overwrite a non-emp
 - A naive value in `datetime_utc` may be interpreted as UTC; naive local timestamps are not assigned a timezone.
 - Midnight and `23:59:59` sentinels remain date-level records, not exact release timestamps. A paired UTC rendering of the same end-of-day sentinel is also treated as a placeholder.
 - Every row keeps its original source date. The derived `analysis_date_source` is corrected only if timestamp fields agree on one instant or an exact exact reference row matches.
-- A unique exact calendar reference can replace an incorrect date and recover an exact UTC release time, matching currency + event + available Actual/Forecast/Previous values.
+- A calendar reference is considered only when source fields do not establish an exact UTC instant. A match requires currency + event + at least one reported value + a source date/timestamp anchor within one calendar day of the reference. A current cache cannot move a historical event into a later year.
 - Conflicting timestamp rows without a reference stay unresolved and are excluded from M1 eligibility.
 - If `datetime_utc` and `datetime` agree while `datetime_local` is an outlier, the agreeing instant is used and the outlier is logged.
-- Date-only or midnight placeholder rows are not assigned an invented release time. To recover those rows, pass a complete exact historical calendar export.
+- Midnight, 23:59:59 and timezone-unknown timestamps do not create an M1 instant. If their timestamp contains a parseable calendar date, that date is retained for daily analysis; the row remains excluded from M1. A reference can add an exact instant only when the strict date/value match succeeds.
 
 ## Value policy
 
@@ -50,7 +50,7 @@ Use a new output folder for each run. The command refuses to overwrite a non-emp
 - An explicit event frequency takes priority over the source filename.
 - Conflicting case-variant event headers can be resolved by the report frequency, while original candidate names remain preserved.
 - Monthly and quarterly CPI observations remain separate. In particular, Australian Trimmed Mean CPI q/q is not merged into Trimmed Mean CPI m/m.
-- An unspecified frequency stays `UNKNOWN`; the pipeline does not guess it.
+- An unspecified measurement frequency stays `UNKNOWN`; the pipeline does not guess it from publication cadence. `release_cadence` and `release_cadence_raw` separately preserve explicit metadata such as monthly, weekly, quarterly, annual, variable, or N-times-per-year schedules. Words such as `annual` or `monthly` in publication metadata are not converted into Y/Y or M/M measurement frequency.
 
 ## Historical Analysis input
 
