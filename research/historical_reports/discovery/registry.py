@@ -9,7 +9,7 @@ from typing import Any, Iterable
 
 from .models import CsvFile
 from .timestamps import utc_iso
-from .analysis_time import resolve_analysis_time
+from .analysis_time import DateReferenceIndex, resolve_analysis_time
 
 
 def normalize_name(value: str) -> str:
@@ -34,7 +34,7 @@ def build_registry(
     files: list[CsvFile],
     *,
     allow_midnight: bool = False,
-    reference_rows: Iterable[dict[str, str]] = (),
+    reference_rows: Iterable[dict[str, str]] | DateReferenceIndex = (),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Return per-file inventory, every event row, co-releases, duplicates, calendar context and summary.
 
@@ -285,7 +285,7 @@ def build_registry(
         "calendar_context_excluded_from_release_groups": True,
         "currency_counts_for_timed_rows": dict(sorted(global_currencies.items())),
         "timestamp_standard": "ISO-8601 UTC; datetime_utc is canonical; local/source values are retained as provenance",
-        "midnight_policy": "Midnight-only timestamps are date-only by default; exact-time eligibility requires verified reference or explicit opt-in with independent field corroboration",
+        "midnight_policy": "Midnight-only timestamps are date-only by default; exact-time eligibility requires exact date reference or explicit opt-in with independent field corroboration",
         "end_of_day_placeholder_rows": global_status.get("END_OF_DAY_PLACEHOLDER", 0),
         "end_of_day_policy": "23:59:59 source sentinels are excluded from timed groups and retained with source timestamp provenance",
     }
