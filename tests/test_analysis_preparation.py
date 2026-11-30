@@ -178,6 +178,31 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(result["analysis_date_source"], "2007-02-07")
         self.assertEqual(result["date_correction_status"], "RECONSTRUCTED_FROM_TIMESTAMP_DATE_ONLY")
 
+    def test_prepare_analysis_keeps_placeholder_calendar_dates_for_daily_study(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "economic_data"
+            out = Path(tmp) / "analysis_ready"
+            folder = root / "business_activity"
+            folder.mkdir(parents=True)
+            source = folder / "aig_index.csv"
+            source.write_text(
+                "Event,datetime,currency,actual,previous,detail\\n"
+                "AIG Construction Index,2007-02-07T00:00:00+03:30,AUD,48.4,52.1,Frequency: Released monthly\\n",
+                encoding="utf-8",
+            )
+            summary = prepare_analysis_data(root, out)
+            self.assertEqual(summary["analysis_event_rows_written"], 1)
+            self.assertEqual(summary["intraday_usable_rows"], 0)
+            self.assertEqual(summary["daily_usable_rows"], 1)
+            with (out / "analysis_events.csv").open(encoding="utf-8-sig", newline="") as handle:
+                row = next(csv.DictReader(handle))
+            self.assertEqual(row["analysis_date_source"], "2007-02-07")
+            self.assertEqual(row["analysis_timestamp_utc"], "")
+            self.assertEqual(row["is_intraday_usable"], "NO")
+            self.assertEqual(row["is_daily_usable"], "YES")
+            self.assertEqual(row["release_cadence"], "MONTHLY")
+            self.assertEqual(row["series_frequency"], "UNKNOWN")
+
     def test_reference_does_not_move_historical_event_into_current_cache_year(self):
         reference = [{
             "currency": "CAD", "event_key": "cpi m m",
