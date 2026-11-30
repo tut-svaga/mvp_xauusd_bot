@@ -79,10 +79,10 @@ def run_discovery(
     # UTC registry. Source CSVs remain read-only; this derived index is disposable.
     source_files = [scan_csv(path, root) for path in paths]
     timestamp_inventory, event_registry, release_groups, duplicate_candidates, calendar_context, registry_summary = build_registry(source_files, reference_rows=reference_rows)
-    registry_summary[\"date_reference\"] = {
-        \"path\": str(reference_path) if reference_path else \"\",
-        \"records_loaded\": len(reference_rows),
-        \"status\": \"LOADED\" if reference_rows else (\"NOT_CONFIGURED\" if reference_path is None else \"NO_EXACT_MATCHING_ROWS\"),
+    registry_summary["date_reference"] = {
+        "path": str(reference_path) if reference_path else "",
+        **reference_rows.summary(),
+        "status": "LOADED" if reference_rows else ("NOT_CONFIGURED" if reference_path is None else "NO_EXACT_MATCHING_ROWS"),
     }
     value_profile_rows, value_profile_summary = build_value_profile(source_files)
     result = DiscoveryResult(
