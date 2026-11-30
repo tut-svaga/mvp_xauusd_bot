@@ -1,8 +1,10 @@
-"""Calendar-date parsing, chronological ordering and date-field consistency."""
+"""Calendar-date parsing, correction, chronological ordering and consistency checks."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Iterable
 
+from .analysis_time import resolve_analysis_time
 from .models import CsvFile, Issue
 from .times import parse_datetime
 
@@ -30,75 +32,64 @@ def parse_date(value: str) -> date | None:
 
 
 def _primary_datetime(values: dict[str, str]) -> datetime | None:
-    for key in TIMESTAMP_FIELDS:
-        raw = values.get(key, "")
-        parsed = parse_datetime(raw)
-        if parsed is not None:
-            return parsed
-    date_value, time_value = values.get("date", ""), values.get("time", "")
-    if date_value and time_value:
-        return parse_datetime(f"{date_value}T{time_value}")
-    return parse_datetime(values.get("date", ""))
+    resolved = resolve_analysis_time(values)
+    raw = resolved.get("analysis_timestamp_utc", "")
+    return datetime.fromisoformat(raw) if raw else None
 
 
-def validate_dates(csv_file: CsvFile) -> tuple[list[Issue], list[date]]:
+def validate_dates(
+    csv_file: CsvFile, *, reference_rows: Iterable[dict[str, str]] = (),
+) -> tuple[list[Issue], list[date]]:
+    """Validate dates using the same resolver as event registry and analysis prep."""
     issues: list[Issue] = []
     dates: list[date] = []
     ordered_values: list[tuple[int, datetime]] = []
 
     for record in csv_file.records:
         values = record.values
-        parsed_primary = _primary_datetime(values)
+        event_name = values.get("event", "") or values.get("event_name", "")
+        resolved = resolve_analysis_time(values, event_name=event_name, reference_rows=reference_rows)
+        selected_date = parse_date(resolved.get("analysis_date_source", "")) if resolved.get("analysis_date_source") else None
         raw_date = values.get("date", "").strip()
-        parsed_date = parse_date(raw_date) if raw_date else None
-        # Forex Factory's date column is a local calendar date. Compare it
-        # with datetime_local first, not datetime_utc (which may fall on the
-        # previous/next UTC day near midnight).
-        local_reference = parse_datetime(values.get("datetime_local", ""))
-        if local_reference is None:
-            local_reference = parse_datetime(values.get("datetime", ""))
-        if local_reference is None:
-            local_reference = parse_datetime(values.get("datetime_utc", ""))
 
-        if parsed_primary is None and not raw_date:
-            issues.append(Issue(
-                "WARNING", "MISSING_DATE",
-                "No date/timestamp value in row",
-                csv_file.relative_path, record.row_number, "date",
-            ))
-            continue
-
-        selected_date = parsed_primary.date() if parsed_primary else parsed_date
         if selected_date is None:
-            raw = raw_date or next((values.get(k, "") for k in TIMESTAMP_FIELDS if values.get(k)), "")
             issues.append(Issue(
-                "WARNING", "INVALID_DATE", f"Cannot parse date value: {raw}",
+                "WARNING", "MISSING_OR_INVALID_DATE",
+                "No reliable source or corrected calendar date could be resolved.",
                 csv_file.relative_path, record.row_number, "date",
             ))
             continue
-
         dates.append(selected_date)
-        if parsed_primary is not None:
-            ordered_values.append((record.row_number, parsed_primary))
 
-        if raw_date and parsed_date and local_reference and parsed_date != local_reference.date():
+        raw_utc = resolved.get("analysis_timestamp_utc", "")
+        if raw_utc:
+            try:
+                ordered_values.append((record.row_number, datetime.fromisoformat(raw_utc).astimezone(timezone.utc).replace(tzinfo=None)))
+            except ValueError:
+                pass
+
+        correction = resolved.get("date_correction_status", "")
+        if correction.startswith(("CORRECTED_", "RECONSTRUCTED_")):
             issues.append(Issue(
-                "WARNING", "DATE_FIELD_MISMATCH",
-                f"date={raw_date!r} but local timestamp resolves to {local_reference.date().isoformat()}. "
-                "Check whether date is local calendar date and whether the timestamp is UTC.",
+                "INFO", correction,
+                f"Date corrected in derived output: {raw_date!r} -> {selected_date.isoformat()}. "
+                f"{resolved.get('date_correction_reason', '')}",
+                csv_file.relative_path, record.row_number, "date",
+            ))
+        elif correction.startswith("UNRESOLVED_"):
+            issues.append(Issue(
+                "WARNING", correction,
+                resolved.get("date_correction_reason", "Date conflict could not be resolved."),
+                csv_file.relative_path, record.row_number, "date",
+            ))
+        elif correction.startswith("DATE_ONLY_"):
+            issues.append(Issue(
+                "INFO", correction,
+                resolved.get("date_correction_reason", "Date retained without a confirmed release time."),
                 csv_file.relative_path, record.row_number, "date",
             ))
 
-    # Compare chronological instants when offsets are available. If naive and
-    # aware timestamps are mixed, compare wall-clock values only as a warning.
-    comparable: list[tuple[int, datetime]] = []
-    for row_number, value in ordered_values:
-        if value.tzinfo is not None and value.utcoffset() is not None:
-            comparable.append((row_number, value.astimezone(__import__("datetime").timezone.utc).replace(tzinfo=None)))
-        else:
-            comparable.append((row_number, value))
-
-    for previous, current in zip(comparable, comparable[1:]):
+    for previous, current in zip(ordered_values, ordered_values[1:]):
         if current[1] < previous[1]:
             issues.append(Issue(
                 "WARNING", "TIMESTAMP_ORDER_NOT_MONOTONIC",
@@ -110,7 +101,7 @@ def validate_dates(csv_file: CsvFile) -> tuple[list[Issue], list[date]]:
     if dates and dates != sorted(dates):
         issues.append(Issue(
             "WARNING", "DATE_ORDER_NOT_MONOTONIC",
-            "Rows are not ordered by calendar date. Check source ordering before using row sequence as chronology.",
+            "Rows are not ordered by corrected calendar date. Check source ordering before using row sequence as chronology.",
             csv_file.relative_path,
         ))
 
