@@ -122,7 +122,7 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
        non-empty SourceURL. DateSpan=1 estimates are not accepted.
     """
     if path is None:
-        return []
+        return DateReferenceIndex([])
     source_path = path.expanduser().resolve()
     if not source_path.is_file():
         raise FileNotFoundError(f"Date reference CSV not found: {source_path}")
@@ -198,7 +198,8 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
 
 
 def _match_reference(
-    values: dict[str, str], event_name: str, references: Iterable[dict[str, str]],
+    values: dict[str, str], event_name: str,
+    references: Iterable[dict[str, str]] | DateReferenceIndex,
 ) -> tuple[dict[str, str] | None, str]:
     currency = _clean(values.get("currency", "")).upper()
     event = _event_key(event_name or values.get("event", "") or values.get("event_name", ""))
@@ -256,7 +257,7 @@ def _result(**values: Any) -> dict[str, str]:
 
 def resolve_event_time(
     values: dict[str, str], *, event_name: str = "",
-    reference_rows: Iterable[dict[str, str]] = (), allow_midnight: bool = False,
+    reference_rows: Iterable[dict[str, str]] | DateReferenceIndex = (), allow_midnight: bool = False,
 ) -> dict[str, str]:
     """Resolve canonical UTC time and repair wrong dates only when evidence agrees."""
     original_date = _clean(values.get("date", ""))
