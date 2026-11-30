@@ -223,6 +223,9 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                     "categories": set(), "source_files": set(),
                     "first_utc": "", "last_utc": "", "first_source_date": "", "last_source_date": "",
                 })
+                if meta["release_cadence"] == "UNKNOWN" and identity.get("release_cadence", "UNKNOWN") != "UNKNOWN":
+                    meta["release_cadence"] = identity["release_cadence"]
+                    meta["release_cadence_raw"] = identity.get("release_cadence_raw", "")
                 meta["categories"].add(source.category)
                 meta["source_files"].add(relative)
                 utc_value = time_info["analysis_timestamp_utc"]
