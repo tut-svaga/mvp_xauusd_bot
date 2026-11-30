@@ -7,7 +7,8 @@ This stage reads the 612 source report CSVs and writes a derived, normalized dat
 ```powershell
 py -3 -m research.historical_reports.discovery.prepare_analysis `
   --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
-  --output-dir "artifacts\research\analysis_ready\run_001"
+  --output-dir "artifacts\research\analysis_ready\run_001" `
+  --date-reference "data\historical_calendar_reference.csv"
 ```
 
 Use a new output folder for each run. The command refuses to overwrite a non-empty output folder unless `--overwrite` is explicitly supplied.
@@ -20,7 +21,7 @@ Use a new output folder for each run. The command refuses to overwrite a non-emp
 - `release_groups.csv`: distinct economic releases sharing the same UTC minute.
 - `duplicate_candidates.csv`: cross-file copies for review; nothing is deleted.
 - `value_schema.csv` and `value_components.csv`: value types, units, and positional components.
-- `date_repair_log.csv`: UTC normalization and date-only retention decisions.
+- `date_repair_log.csv`: corrected dates, reference matches, timestamp normalization, and unresolved cases.
 - `report_reassignments.csv`: event-frequency and duplicate-header routing decisions.
 - `cpi_series_audit.csv`: CPI series with frequency labels.
 - `preparation_issues.csv` and `preparation_summary.json`: diagnostics and aggregate counts.
@@ -30,9 +31,11 @@ Use a new output folder for each run. The command refuses to overwrite a non-emp
 - UTC is the canonical timeline. Explicit offsets are converted to UTC.
 - A naive value in `datetime_utc` may be interpreted as UTC; naive local timestamps are not assigned a timezone.
 - Midnight and `23:59:59` sentinels remain date-level records, not exact release timestamps. A paired UTC rendering of the same end-of-day sentinel is also treated as a placeholder.
-- The source calendar date and UTC date are separate fields. The source date is never silently overwritten.
-- Conflicting timestamp rows remain in the dataset but are excluded from M1 eligibility until reviewed.
-- A resolved mismatch where `datetime_utc`, `datetime`, and `date + time` agree can keep its canonical UTC value; the inconsistent local field is logged.
+- Every row keeps its original source date. The derived `analysis_date_source` is corrected only if timestamp fields agree on one instant or an exact verified reference row matches.
+- A unique verified calendar reference can replace an incorrect date and recover an exact UTC release time, matching currency + event + available Actual/Forecast/Previous values.
+- Conflicting timestamp rows without a reference stay unresolved and are excluded from M1 eligibility.
+- If `datetime_utc` and `datetime` agree while `datetime_local` is an outlier, the agreeing instant is used and the outlier is logged.
+- Date-only or midnight placeholder rows are not assigned an invented release time. To recover those rows, pass a complete exact historical calendar export.
 
 ## Value policy
 
@@ -62,6 +65,12 @@ py -3 -m research.historical_reports.discovery.prepare_analysis `
   --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
   --output-dir "artifacts\research\analysis_ready\run_002"
 
+# With a verified historical release calendar (recommended for date repair)
+py -3 -m research.historical_reports.discovery.prepare_analysis `
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
+  --output-dir "artifacts\research\analysis_ready\run_002" `
+  --date-reference "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\historical_calendar_reference.csv"
+
 # Full JSON summary
 py -3 -m research.historical_reports.discovery.prepare_analysis `
   --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
@@ -76,3 +85,13 @@ py -3 -m research.historical_reports.discovery.prepare_analysis `
 ```
 
 The command exits with code `0` on success and `1` on handled input/output errors. `--overwrite` allows replacing generated files with matching names; unrelated files in the folder are not automatically cleaned.
+
+
+## Exact date-reference format
+
+The `--date-reference` file can be either:
+
+1. A Trading Economics calendar export containing `Date`, `Currency`, `Event`, `DateSpan`, and `SourceURL`. Only `DateSpan=0` rows are accepted; Trading Economics defines `Date` as UTC and `DateSpan=0` as known date and time. Estimated `DateSpan=1` rows are ignored. `Actual`, `Forecast`, and `Previous` are used to disambiguate repeated events.
+2. A curated CSV with `Currency`, `Event`, `release_datetime_utc`, `Verified=YES`, and `Source` or `SourceURL`.
+
+The resolver rejects ambiguous multi-date matches. It does not infer an exact release time from a date-only calendar entry or from an unverified estimated date. The reference file is read-only.
