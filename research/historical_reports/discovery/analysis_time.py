@@ -40,7 +40,7 @@ def parse_datetime(raw: str) -> datetime | None:
 
 
 def _clean(value: Any) -> str:
-    return re.sub(r"\\s+", " ", str(value or "")).strip()
+    return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
 def _event_key(value: str) -> str:
@@ -48,7 +48,7 @@ def _event_key(value: str) -> str:
 
 
 def _value_key(value: str) -> str:
-    return re.sub(r"\\s+", "", _clean(value).casefold().replace("−", "-"))
+    return re.sub(r"\s+", "", _clean(value).casefold().replace("−", "-"))
 
 
 def _parse_date(value: str) -> date | None:
@@ -96,7 +96,7 @@ def load_date_reference(path: Path | None) -> list[dict[str, str]]:
     with source_path.open("r", encoding="utf-8-sig", errors="replace", newline="") as handle:
         for row_number, raw in enumerate(csv.DictReader(handle), start=2):
             row = {
-                str(k or "").strip().lstrip("\\ufeff").casefold(): _clean(v)
+                str(k or "").strip().lstrip("\ufeff").casefold(): _clean(v)
                 for k, v in raw.items() if k is not None
             }
             currency = row.get("currency", "").upper()
