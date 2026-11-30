@@ -164,8 +164,13 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                     and event_class == "ECONOMIC_EVENT"
                     and time_info.get("timestamp_conflict_class") != "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE"
                     and not time_info.get("date_check_status", "").endswith("REVIEW")
+                    and not str(time_info.get("date_correction_status", "")).startswith("UNRESOLVED_")
                 ) else "NO",
-                "is_daily_usable": "YES" if time_info["analysis_date_source"] and event_class == "ECONOMIC_EVENT" else "NO",
+                "is_daily_usable": "YES" if (
+                    time_info["analysis_date_source"]
+                    and event_class == "ECONOMIC_EVENT"
+                    and not str(time_info.get("date_correction_status", "")).startswith("UNRESOLVED_")
+                ) else "NO",
             }
             analysis_rows.append(row)
 
@@ -328,7 +333,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                 elif correction_status.startswith("DATE_ONLY_"):
                     repair_action = "KEEP_DATE_ONLY_NO_EXACT_TIME"
                 elif time_info.get("time_reference_status") == "REFERENCE_MATCH_UNIQUE":
-                    repair_action = "USE_VERIFIED_DATE_REFERENCE"
+                    repair_action = "USE_EXACT_DATE_REFERENCE"
                 else:
                     repair_action = "NORMALIZE_TIMESTAMP_OR_RETAIN_SOURCE_DATE"
                 date_repairs.append({
@@ -365,7 +370,9 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                 "economic_event_rows": 0, "calendar_context_rows": 0,
                 "missing_event_name_rows": 0, "unresolved_event_name_rows": 0,
                 "unresolved_timestamp_conflict_rows": 0, "resolved_local_timestamp_mismatch_rows": 0,
-                "date_conflict_rows": 0, "unknown_frequency_rows": 0,
+                "date_conflict_rows": 0, "corrected_date_rows": 0,
+                "reconstructed_date_rows": 0, "unresolved_date_rows": 0,
+                "date_reference_matches": 0, "unknown_frequency_rows": 0,
                 "currency_codes": "", "unsupported_currency_rows": 0,
                 "exact_utc_rows": 0, "implicit_utc_rows": 0, "date_only_or_unresolved_time_rows": 0,
                 "missing_date_rows": 0, "intraday_usable_rows": 0,
@@ -425,6 +432,10 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
             "unresolved_timestamp_conflict_rows": counts.get("unresolved_timestamp_conflict_rows", 0),
             "resolved_local_timestamp_mismatch_rows": counts.get("resolved_local_timestamp_mismatch_rows", 0),
             "date_conflict_rows": counts.get("date_conflict_rows", 0),
+            "corrected_date_rows": counts.get("corrected_date_rows", 0),
+            "reconstructed_date_rows": counts.get("reconstructed_date_rows", 0),
+            "unresolved_date_rows": counts.get("unresolved_date_rows", 0),
+            "date_reference_matches": counts.get("date_reference_matches", 0),
             "unknown_frequency_rows": counts.get("unknown_frequency_rows", 0),
             "currency_codes": ";".join(sorted({row["currency"] for row in analysis_rows if row["source_file"] == relative and row["currency"]})),
             "unsupported_currency_rows": counts.get("currency_status:UNSUPPORTED_CODE", 0),
