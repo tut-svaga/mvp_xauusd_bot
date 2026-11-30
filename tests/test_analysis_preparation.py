@@ -87,9 +87,9 @@ class TimestampTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "calendar.csv"
             path.write_text(
-                "Date,Currency,Event,Actual,Forecast,Previous,DateSpan,Source,SourceURL\\n"
-                "1/30/2025 1:30:00 PM,USD,Core PCE Price Index,0.3%,0.2%,0.2%,0,BLS,https://www.bls.gov/\\n"
-                "1/31/2025 1:30:00 PM,USD,Core PCE Price Index,0.4%,0.2%,0.2%,1,BLS,https://www.bls.gov/\\n",
+                "Date,Currency,Event,Actual,Forecast,Previous,DateSpan,Source,SourceURL\n"
+                "1/30/2025 1:30:00 PM,USD,Core PCE Price Index,0.3%,0.2%,0.2%,0,BLS,https://www.bls.gov/\n"
+                "1/31/2025 1:30:00 PM,USD,Core PCE Price Index,0.4%,0.2%,0.2%,1,BLS,https://www.bls.gov/\n",
                 encoding="utf-8",
             )
             references = load_date_reference(path)
