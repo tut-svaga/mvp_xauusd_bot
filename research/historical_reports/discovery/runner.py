@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .catalog import check_manifest, compare_catalog
-from .analysis_time import load_date_reference
+from .analysis_time import DateReferenceIndex, load_date_reference
 from .currencies import validate_currencies
 from .dates import validate_dates
 from .events import validate_events
@@ -19,7 +19,7 @@ from .times import validate_times
 from .xau_quotes import scan_xau_quotes
 
 
-def _analyze(path: Path, root: Path, *, reference_rows: list[dict[str, str]] | None = None) -> FileReport:
+def _analyze(path: Path, root: Path, *, reference_rows: DateReferenceIndex | None = None) -> FileReport:
     source = scan_csv(path, root)
     report = FileReport(
         file=source.relative_path, category=source.category, size_bytes=source.byte_size,
