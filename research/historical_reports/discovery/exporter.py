@@ -89,6 +89,8 @@ def _markdown(result: DiscoveryResult, summary: dict[str, Any]) -> str:
         f"- Date conflicts unresolved: **{registry.get('unresolved_date_rows', 0)}**",
         f"- Rows matched to an exact date reference: **{registry.get('date_reference_matches', 0)}**",
         f"- Reference configuration: **{registry.get('date_reference', {}).get('status', 'NOT_CONFIGURED')}**",
+        f"- Reference date coverage: **{registry.get('date_reference', {}).get('first_release_date', '')} to {registry.get('date_reference', {}).get('last_release_date', '')}**",
+        f"- Reference currencies: **{', '.join(registry.get('date_reference', {}).get('currencies', [])) or 'none'}**",
         "",
         "", "## Timestamp handling", "",
         "- Midnight-only timestamps and date-only records are informational; their publication time is unknown.",
