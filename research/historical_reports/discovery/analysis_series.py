@@ -5,11 +5,11 @@ import re
 from pathlib import Path
 
 FREQUENCY_PATTERNS = (
-    ("M/M", re.compile(r"\b(?:m\s*/\s*m|m-m|mom|month[- ]over[- ]month|monthly)\b", re.I)),
-    ("Q/Q", re.compile(r"\b(?:q\s*/\s*q|q-q|qoq|quarter[- ]over[- ]quarter|quarterly)\b", re.I)),
-    ("Y/Y", re.compile(r"\b(?:y\s*/\s*y|y-y|yoy|year[- ]over[- ]year|annual(?:ly)?)\b", re.I)),
-    ("W/W", re.compile(r"\b(?:w\s*/\s*w|w-w|wow|week[- ]over[- ]week|weekly)\b", re.I)),
-    ("D/D", re.compile(r"\b(?:d\s*/\s*d|d-d|day[- ]over[- ]day|daily)\b", re.I)),
+    ("M/M", re.compile(r"\b(?:m\s*/\s*m|m-m|mom|month[- ]over[- ]month)\b", re.I)),
+    ("Q/Q", re.compile(r"\b(?:q\s*/\s*q|q-q|qoq|quarter[- ]over[- ]quarter)\b", re.I)),
+    ("Y/Y", re.compile(r"\b(?:y\s*/\s*y|y-y|yoy|year[- ]over[- ]year)\b", re.I)),
+    ("W/W", re.compile(r"\b(?:w\s*/\s*w|w-w|wow|week[- ]over[- ]week)\b", re.I)),
+    ("D/D", re.compile(r"\b(?:d\s*/\s*d|d-d|day[- ]over[- ]day)\b", re.I)),
 )
 FILENAME_FREQUENCIES = (
     ("M/M", re.compile(r"(?:^|_)m_m(?:_|$)", re.I)),
@@ -32,6 +32,35 @@ def _frequency_from_text(value: str) -> str:
         if pattern.search(value or ""):
             return frequency
     return "UNKNOWN"
+def _release_cadence(values: dict[str, str]) -> tuple[str, str, str]:
+    """Parse publication cadence separately from the measured comparison period."""
+    detail = values.get("detail", "") or values.get("description", "")
+    match = re.search(r"(?:^|[|;])\s*frequency\s*:\s*([^;|]+)", detail, re.I)
+    if not match:
+        return "", "UNKNOWN", "NOT_PROVIDED"
+    raw = re.sub(r"\s+", " ", match.group(1)).strip()
+    text = raw.casefold()
+    if re.search(r"\b(monthly|per month|each month|every month)\b", text):
+        cadence = "MONTHLY"
+    elif re.search(r"\b(weekly|per week|each week|every week)\b", text):
+        cadence = "WEEKLY"
+    elif re.search(r"\b(quarterly|per quarter|each quarter|every quarter)\b", text):
+        cadence = "QUARTERLY"
+    elif re.search(r"\b(annually|annual|yearly|per year|each year|every year)\b", text):
+        cadence = "ANNUAL"
+    elif re.search(r"\b(twice per year|twice a year|semi[- ]annual)\b", text):
+        cadence = "SEMIANNUAL"
+    elif re.search(r"\b(twice per month|twice a month)\b", text):
+        cadence = "TWICE_MONTHLY"
+    elif re.search(r"\b(daily|every day|per day)\b", text):
+        cadence = "DAILY"
+    elif re.search(r"\b(variable|irregular|as needed)\b", text):
+        cadence = "VARIABLE"
+    else:
+        cadence = "OTHER_OR_UNCLEAR"
+    return raw, cadence, "EXPLICIT_METADATA"
+
+
 def _frequency_from_file(relative_path: str) -> str:
     stem = Path(relative_path).stem
     for frequency, pattern in FILENAME_FREQUENCIES:
@@ -81,9 +110,11 @@ def resolve_event_identity(relative_path: str, values: dict[str, str]) -> dict[s
             else:
                 resolution = "HEADER_CONFLICT_UNRESOLVED"
 
+    # Publication cadence is separate from measurement/comparison frequency.
     event_frequency = _frequency_from_text(chosen)
     if event_frequency == "UNKNOWN":
         event_frequency = file_frequency
+    cadence_raw, release_cadence, cadence_status = _release_cadence(values)
     mismatch = (
         file_frequency != "UNKNOWN" and event_frequency != "UNKNOWN"
         and file_frequency != event_frequency
@@ -95,6 +126,9 @@ def resolve_event_identity(relative_path: str, values: dict[str, str]) -> dict[s
         "event_candidates_json": json.dumps(candidates, ensure_ascii=False),
         "file_frequency": file_frequency,
         "frequency": event_frequency,
+        "release_cadence_raw": cadence_raw,
+        "release_cadence": release_cadence,
+        "release_cadence_status": cadence_status,
         "event_resolution": resolution,
         "source_frequency_mismatch": "YES" if mismatch else "NO",
     }
