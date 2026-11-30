@@ -113,13 +113,15 @@ def _to_utc(value: datetime, field: str) -> tuple[datetime | None, str]:
 
 
 def load_date_reference(path: Path | None) -> DateReferenceIndex:
-    """Read exact verified timestamps; estimated or unverified records are ignored.
+    """Read exact calendar timestamps; estimated or unverified records are ignored.
 
     Accepted formats:
-    1) Curated CSV with Currency, Event, release_datetime_utc, Verified=YES,
-       and Source or SourceURL.
-    2) Trading Economics export with Date, Currency, Event, DateSpan=0 and a
+    1) Trading Economics export with Date, Currency, Event, DateSpan=0 and a
        non-empty SourceURL. DateSpan=1 estimates are not accepted.
+    2) Forex Factory full export with DateTime, Currency, Impact, Event, Actual,
+       Forecast, Previous and Detail. DateTime must carry an explicit offset.
+    3) Curated CSV with Currency, Event, release_datetime_utc, Verified=YES,
+       and Source or SourceURL.
     """
     if path is None:
         return DateReferenceIndex([])
@@ -130,7 +132,7 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
     with source_path.open("r", encoding="utf-8-sig", errors="replace", newline="") as handle:
         reader = csv.DictReader(handle)
         headers = {
-            str(name or "").strip().lstrip("\\ufeff").casefold()
+            str(name or "").strip().lstrip("\ufeff").casefold()
             for name in (reader.fieldnames or [])
         }
         # Forex Factory's full event export has DateTime with an explicit
