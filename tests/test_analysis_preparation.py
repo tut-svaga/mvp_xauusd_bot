@@ -80,7 +80,7 @@ class TimestampTests(unittest.TestCase):
         }, event_name="Core PCE Price Index m/m", reference_rows=reference)
         self.assertEqual(result["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
         self.assertEqual(result["analysis_date_source"], "2025-01-30")
-        self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
+        self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_DATE_REFERENCE")
         self.assertEqual(result["time_reference_source"], "official-calendar")
 
     def test_reference_preserves_source_calendar_date_across_utc_midnight(self):
@@ -100,7 +100,7 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(result["analysis_timestamp_utc"], "2025-01-29T21:30:00+00:00")
         self.assertEqual(result["analysis_date_source"], "2025-01-30")
         self.assertEqual(result["analysis_date_utc"], "2025-01-29")
-        self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
+        self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_DATE_REFERENCE")
 
     def test_forex_factory_cache_explicit_datetime_is_usable_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -118,7 +118,7 @@ class TimestampTests(unittest.TestCase):
                 "actual": "0.3%", "forecast": "0.2%", "previous": "0.2%",
             }, event_name="Core PCE Price Index m/m", reference_rows=references)
             self.assertEqual(result["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
-            self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
+            self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_DATE_REFERENCE")
             self.assertEqual(result["time_reference_source"], "forex_factory_cache")
 
     def test_trading_economics_reference_loader_uses_only_exact_rows(self):
@@ -137,7 +137,7 @@ class TimestampTests(unittest.TestCase):
                 "actual": "0.3%", "forecast": "0.2%", "previous": "0.2%",
             }, event_name="Core PCE Price Index m/m", reference_rows=references)
             self.assertEqual(result["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
-            self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
+            self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_DATE_REFERENCE")
 
     def test_conflicting_timestamps_are_not_silently_overwritten(self):
         result = resolve_analysis_time({
