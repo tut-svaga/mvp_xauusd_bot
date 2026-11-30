@@ -19,6 +19,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Discover and validate XAUUSD historical research data.")
     parser.add_argument("--economic-data-dir", type=Path, default=DEFAULT_ECONOMIC_DATA)
     parser.add_argument("--calendar-cache", type=Path, default=DEFAULT_CACHE)
+    parser.add_argument("--date-reference", type=Path, default=None, help="Optional exact, verified historical release timestamp CSV.")
     parser.add_argument("--no-cache", action="store_true", help="Skip Forex Factory cache inspection")
     parser.add_argument("--xau-root", type=Path, default=None, help="Optional XAUUSD M1 BID/ASK root directory")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
@@ -33,6 +34,7 @@ def main() -> int:
             output_dir=args.output_dir,
             calendar_cache=None if args.no_cache else args.calendar_cache,
             xau_root=args.xau_root,
+            date_reference=args.date_reference,
         )
         export_result(result, args.output_dir.expanduser().resolve())
     except (OSError, ValueError) as exc:
