@@ -9,12 +9,14 @@ CSV files.
 - datetime_utc is the canonical timestamp for analysis.
 - Explicit offsets in legacy DateTime/datetime values are converted to UTC.
 - Naive local timestamps are not assigned a timezone.
-- Source dates are retained, while derived analysis dates are corrected only
-  when independent timestamp fields agree or an exact date-reference
-  row matches currency, event and reported values.
+- Source dates are retained. A valid source UTC timestamp takes priority over
+  the calendar cache. Calendar references are considered only when source
+  fields do not establish an exact instant and require currency + event + at
+  least one reported value + a source date/timestamp anchor within one day.
 - Date-only, midnight-only and 23:59:59 end-of-day sentinel values are
   preserved with an explicit status and excluded from minute-level release
-  grouping until an exact reference provides the real release instant.
+  grouping. If a placeholder timestamp contains a parseable date, that date
+  remains available for daily analysis without inventing a release time.
 - event_registry.csv retains the original timestamp fields alongside
   timestamp_utc, analysis_date_source, date_correction_status and the reference
   provenance so every correction can be audited.
@@ -39,9 +41,11 @@ CSV files.
 | discovery_summary.json | Machine-readable overall summary |
 | discovery_report.md | Human-readable report |
 
-event_registry.csv is the input for subsequent event analysis. Filter by
-currency and report file; do not assume every report should contain all nine
-Forex Factory currencies.
+event_registry.csv is the Discovery inventory. Use the derived
+`analysis_ready` dataset for research: filter by currency, event series,
+measurement frequency and eligibility flags. Publication cadence metadata is
+stored separately from measurement frequency; `annual`/`monthly` release
+schedules must not be interpreted as Y/Y or M/M measurement labels.
 
 ## Run Discovery
 
@@ -106,10 +110,11 @@ date-only, midnight or conflicting timestamps. Accepted references:
 - Curated CSV: `Currency`, `Event`, `release_datetime_utc`,
   `Verified=YES`, and `Source` or `SourceURL`.
 
-The resolver matches currency + event + all non-empty Actual/Forecast/Previous
-values present in both sources. Ambiguous matches and estimated timestamps are
-not used. A correction is written to the derived registry; raw economic data
-files remain unchanged.
+The resolver requires currency + event + at least one non-empty reported value
++ a source date/timestamp anchor within one day of the reference. A current
+calendar cache therefore cannot attach an older event to a later year merely
+because its label and values repeat. Ambiguous matches and estimated
+timestamps are not used. Raw economic data files remain unchanged.
 
 Example:
 
