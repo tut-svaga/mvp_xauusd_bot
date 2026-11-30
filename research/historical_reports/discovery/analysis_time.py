@@ -49,6 +49,12 @@ def _event_key(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", _clean(value).casefold()).strip()
 
 
+def _event_base_key(value: str) -> str:
+    """Remove only an explicit trailing release frequency for reference matching."""
+    key = _event_key(value)
+    return re.sub(r"\\s+(?:m m|q q|y y|w w)$", "", key)
+
+
 def _value_key(value: str) -> str:
     return re.sub(r"\s+", "", _clean(value).casefold().replace("−", "-"))
 
@@ -152,6 +158,12 @@ def _match_reference(
     if not currency or not event:
         return None, "NO_REFERENCE_KEY"
     candidates = [r for r in references if r.get("currency") == currency and r.get("event_key") == event]
+    if not candidates:
+        base_event = _event_base_key(event_name or values.get("event", "") or values.get("event_name", ""))
+        candidates = [
+            r for r in references
+            if r.get("currency") == currency and _event_base_key(r.get("event", r.get("event_key", ""))) == base_event
+        ]
     if not candidates:
         return None, "NO_REFERENCE_MATCH"
     supplied = {
