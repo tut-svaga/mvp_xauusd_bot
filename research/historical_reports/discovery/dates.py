@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable
 
-from .analysis_time import resolve_analysis_time
+from .analysis_time import DateReferenceIndex, resolve_analysis_time
 from .models import CsvFile, Issue
 from .times import parse_datetime
 
@@ -38,7 +38,7 @@ def _primary_datetime(values: dict[str, str]) -> datetime | None:
 
 
 def validate_dates(
-    csv_file: CsvFile, *, reference_rows: Iterable[dict[str, str]] = (),
+    csv_file: CsvFile, *, reference_rows: Iterable[dict[str, str]] | DateReferenceIndex = (),
 ) -> tuple[list[Issue], list[date]]:
     """Validate dates using the same resolver as event registry and analysis prep."""
     issues: list[Issue] = []
