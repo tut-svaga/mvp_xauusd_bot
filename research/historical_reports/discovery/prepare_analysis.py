@@ -252,7 +252,9 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                     "field": "date/time", "message": time_info.get("date_correction_reason", ""),
                 })
             if time_info.get("timestamp_conflict") == "YES":
-                resolved_outlier = time_info.get("timestamp_conflict_class") == "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED"
+                resolved_outlier = time_info.get("timestamp_conflict_class") in {
+                    "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED", "LOCAL_FIELD_DIFFERS_CANONICAL_UTC",
+                }
                 issues.append({
                     "severity": "INFO" if resolved_outlier else "WARNING",
                     "code": "TIMESTAMP_OUTLIER_IGNORED" if resolved_outlier else "TIMESTAMP_SOURCE_CONFLICT",
@@ -306,7 +308,11 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                     "routing_status": "SEPARATE_FREQUENCY_SERIES" if frequency in {"M/M", "Q/Q", "Y/Y"} else "FREQUENCY_UNSPECIFIED",
                 })
             # Audit every non-trivial date/time decision, especially actual date repairs.
-            if correction_status != "UNCHANGED" or time_info.get("timestamp_conflict") == "YES":
+            if (
+                correction_status != "UNCHANGED"
+                or time_info.get("timestamp_conflict") == "YES"
+                or time_info.get("time_reference_status") == "REFERENCE_MATCH_UNIQUE"
+            ):
                 if correction_status.startswith("CORRECTED_"):
                     repair_action = "CORRECT_DATE_IN_DERIVED_DATASET"
                 elif correction_status.startswith("RECONSTRUCTED_"):
@@ -315,6 +321,8 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                     repair_action = "KEEP_ORIGINAL_DATE_UNRESOLVED"
                 elif correction_status.startswith("DATE_ONLY_"):
                     repair_action = "KEEP_DATE_ONLY_NO_EXACT_TIME"
+                elif time_info.get("time_reference_status") == "REFERENCE_MATCH_UNIQUE":
+                    repair_action = "USE_VERIFIED_DATE_REFERENCE"
                 else:
                     repair_action = "NORMALIZE_TIMESTAMP_OR_RETAIN_SOURCE_DATE"
                 date_repairs.append({
