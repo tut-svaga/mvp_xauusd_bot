@@ -574,3 +574,77 @@ All source rows are retained. Duplicate candidates are flagged for review, never
 """
     (target / "README.md").write_text(readme, encoding="utf-8")
     return summary
+
+def build_argument_parser() -> argparse.ArgumentParser:
+    """Build the command-line interface for analysis preparation."""
+    parser = argparse.ArgumentParser(
+        prog="python -m research.historical_reports.discovery.prepare_analysis",
+        description=(
+            "Prepare analysis-ready economic report data. Reads source CSV files "
+            "without modifying them and writes derived datasets plus audit reports."
+        ),
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument(
+        "--economic-data-dir",
+        type=Path,
+        required=True,
+        help="Directory containing the source economic-report CSV files.",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Destination directory for the generated analysis-ready dataset.",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Allow writing into an existing non-empty output directory.",
+    )
+    parser.add_argument(
+        "--json-summary",
+        action="store_true",
+        help="Print the complete preparation summary as JSON.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point. Returns a process exit code."""
+    parser = build_argument_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        summary = prepare_analysis_data(
+            args.economic_data_dir,
+            args.output_dir,
+            overwrite=args.overwrite,
+        )
+    except (FileNotFoundError, FileExistsError, ValueError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json_summary:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+    else:
+        print("Analysis preparation completed.")
+        print(f"Source files:              {summary['source_files_discovered']}")
+        print(f"Source rows:               {summary['source_rows_read']}")
+        print(f"Analysis rows written:     {summary['analysis_event_rows_written']}")
+        print(f"Rows preserved:            {summary['rows_preserved']}")
+        print(f"Series:                    {summary['series_count']}")
+        print(f"Reports:                   {summary['report_count']}")
+        print(f"Co-release groups:         {summary['co_release_group_count']}")
+        print(f"Preparation issues:        {summary['preparation_issue_count']}")
+        print(f"Intraday-usable rows:      {summary['intraday_usable_rows']}")
+        print(f"Daily-usable rows:          {summary['daily_usable_rows']}")
+        print(f"Output directory:          {summary['output_dir']}")
+        print("Raw source files modified: no")
+        print("\nReview preparation_summary.json and preparation_issues.csv before analysis.")
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
