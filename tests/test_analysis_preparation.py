@@ -221,6 +221,25 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(result["analysis_date_source"], "2019-12-18")
         self.assertNotEqual(result["time_reference_status"], "REFERENCE_MATCH_UNIQUE")
 
+    def test_annual_budget_source_timestamp_is_not_replaced_by_current_cache(self):
+        reference = [{
+            "currency": "AUD", "event_key": "annual budget release",
+            "release_date_source": "2026-05-12",
+            "release_datetime_utc": "2026-05-12T12:30:00+00:00",
+            "actual": "", "forecast": "", "previous": "",
+            "source": "forex_factory_cache", "source_url": "",
+            "reference_row": "1",
+        }]
+        result = resolve_analysis_time({
+            "currency": "AUD",
+            "datetime": "2007-05-08T13:00:00+03:30",
+            "detail": "Frequency: Released annually",
+        }, event_name="Annual Budget Release", reference_rows=reference)
+        self.assertEqual(result["analysis_timestamp_utc"], "2007-05-08T09:30:00+00:00")
+        self.assertEqual(result["analysis_date_source"], "2007-05-08")
+        self.assertEqual(result["date_correction_status"], "RECONSTRUCTED_FROM_TIMESTAMP")
+        self.assertNotEqual(result["time_reference_status"], "REFERENCE_MATCH_UNIQUE")
+
     def test_reference_requires_value_and_date_evidence(self):
         reference = [{
             "currency": "USD", "event_key": "annual budget release",
