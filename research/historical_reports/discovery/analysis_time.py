@@ -128,7 +128,20 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
         raise FileNotFoundError(f"Date reference CSV not found: {source_path}")
     result: list[dict[str, str]] = []
     with source_path.open("r", encoding="utf-8-sig", errors="replace", newline="") as handle:
-        for row_number, raw in enumerate(csv.DictReader(handle), start=2):
+        reader = csv.DictReader(handle)
+        headers = {
+            str(name or "").strip().lstrip("\\ufeff").casefold()
+            for name in (reader.fieldnames or [])
+        }
+        # Forex Factory's full event export has DateTime with an explicit
+        # ISO-8601 offset, Currency, Impact, Event, Actual, Forecast,
+        # Previous and Detail. This is a usable exact reference only when
+        # each row's timestamp itself carries an explicit UTC offset.
+        forex_factory_export = {
+            "datetime", "currency", "impact", "event", "actual",
+            "forecast", "previous", "detail",
+        }.issubset(headers)
+        for row_number, raw in enumerate(reader, start=2):
             row = {
                 str(k or "").strip().lstrip("\ufeff").casefold(): _clean(v)
                 for k, v in raw.items() if k is not None
@@ -142,7 +155,8 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
             # SourceURL points to the official releasing institution, not to TE itself.
             te_exact = span == "0" and bool(url)
             curated = row.get("verified", "").casefold() in {"yes", "true", "1", "verified"} and bool(url or row.get("source"))
-            if not currency or not event or not (te_exact or curated):
+            forex_factory_exact = forex_factory_export and bool(row.get("datetime", ""))
+            if not currency or not event or not (te_exact or curated or forex_factory_exact):
                 continue
             if span and span not in {"0", "exact", "confirmed", "high"}:
                 continue
@@ -153,6 +167,10 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
             )
             parsed = parse_datetime(raw_ts)
             if parsed is None:
+                continue
+            # A 23:59:59 Forex Factory timestamp is a calendar-date sentinel,
+            # not an actual publication instant. Do not use it as a reference.
+            if forex_factory_exact and parsed.hour == 23 and parsed.minute == 59 and parsed.second == 59:
                 continue
             utc_named = any(row.get(k) for k in ("release_datetime_utc", "datetime_utc", "timestamp_utc"))
             if parsed.tzinfo is None or parsed.utcoffset() is None:
@@ -169,7 +187,10 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
                 "actual": row.get("actual", ""),
                 "forecast": row.get("forecast", ""),
                 "previous": row.get("previous", ""),
-                "source": source,
+                "source": (
+                    "forex_factory_cache" if forex_factory_exact
+                    else source
+                ),
                 "source_url": url,
                 "reference_row": str(row_number),
             })
