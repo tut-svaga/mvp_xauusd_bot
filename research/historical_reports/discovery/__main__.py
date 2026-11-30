@@ -52,7 +52,7 @@ def main() -> int:
     print(f"Rows with reliable UTC time: {registry.get('rows_with_known_utc_time', 0)}")
     print(f"Dates corrected: {registry.get('corrected_date_rows', 0)}")
     print(f"Unresolved date conflicts: {registry.get('unresolved_date_rows', 0)}")
-    print(f"Verified reference matches: {registry.get('verified_reference_rows_used', 0)}")
+    print(f"Date reference matches: {registry.get('date_reference_matches', 0)}")
     reference = registry.get("date_reference", {})
     print(f"Date reference: {reference.get('status', 'NOT_CONFIGURED')}")
     print(f"Co-release groups: {registry.get('co_release_group_count', 0)}")
