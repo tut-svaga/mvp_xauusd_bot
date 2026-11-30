@@ -8,12 +8,35 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from .times import parse_datetime
 
 UTC = timezone.utc
 TIMESTAMP_FIELDS = ("datetime_utc", "datetime", "datetime_local", "date_time")
 VALUE_FIELDS = ("actual", "forecast", "previous")
 MISSING = {"", "-", "—", "–", "n/a", "na", "none", "null", "tba", "tentative"}
+
+
+DATE_FORMATS = (
+    "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d",
+    "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y",
+    "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y",
+)
+
+
+def parse_datetime(raw: str) -> datetime | None:
+    value = _clean(raw)
+    if not value or value.casefold() in MISSING:
+        return None
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        for fmt in DATE_FORMATS:
+            try:
+                return datetime.strptime(value, fmt)
+            except ValueError:
+                continue
+    return None
 
 
 def _clean(value: Any) -> str:
