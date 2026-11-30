@@ -19,7 +19,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Discover and validate XAUUSD historical research data.")
     parser.add_argument("--economic-data-dir", type=Path, default=DEFAULT_ECONOMIC_DATA)
     parser.add_argument("--calendar-cache", type=Path, default=DEFAULT_CACHE)
-    parser.add_argument("--date-reference", type=Path, default=None, help="Optional exact, verified historical release timestamp CSV.")
+    parser.add_argument("--date-reference", type=Path, default=None, help="Exact historical release timestamp CSV; defaults to --calendar-cache.")
     parser.add_argument("--no-cache", action="store_true", help="Skip Forex Factory cache inspection")
     parser.add_argument("--xau-root", type=Path, default=None, help="Optional XAUUSD M1 BID/ASK root directory")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
