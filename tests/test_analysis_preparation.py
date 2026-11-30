@@ -286,6 +286,18 @@ class SeriesAndValueTests(unittest.TestCase):
         self.assertEqual(annual["frequency"], "UNKNOWN")
         self.assertEqual(annual["release_cadence"], "ANNUAL")
 
+        scheduled = resolve_event_identity(
+            "monetary_policy/meeting_minutes.csv",
+            {"event": "Meeting Minutes", "detail": "Frequency: Scheduled 8 times per year"},
+        )
+        self.assertEqual(scheduled["release_cadence"], "N_TIMES_PER_YEAR")
+
+        variable = resolve_event_identity(
+            "monetary_policy/rate_decision.csv",
+            {"event": "Rate Decision", "detail": "Frequency: Variable, about 11 times per year"},
+        )
+        self.assertEqual(variable["release_cadence"], "VARIABLE")
+
     def test_explicit_yoy_measurement_frequency_remains_yoy(self):
         result = resolve_event_identity(
             "inflation/cpi_y_y.csv",
