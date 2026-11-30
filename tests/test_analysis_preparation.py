@@ -34,7 +34,9 @@ class TimestampTests(unittest.TestCase):
         })
         self.assertEqual(result["timestamp_status"], "END_OF_DAY_PLACEHOLDER")
         self.assertEqual(result["analysis_timestamp_utc"], "")
-        self.assertEqual(result["analysis_date_utc"], "2025-01-02")
+        self.assertEqual(result["analysis_date_source"], "2025-01-02")
+        self.assertEqual(result["analysis_date_utc"], "")
+        self.assertEqual(result["date_correction_status"], "DATE_ONLY_END_OF_DAY_PLACEHOLDER")
 
     def test_explicit_utc_wins_and_mislabeled_local_is_audited(self):
         result = resolve_analysis_time({
@@ -166,6 +168,51 @@ class TimestampTests(unittest.TestCase):
             self.assertEqual(result["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
             self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_DATE_REFERENCE")
 
+    def test_midnight_placeholder_recovers_source_date_without_release_time(self):
+        result = resolve_analysis_time({
+            "datetime": "2007-02-07T00:00:00+03:30",
+            "currency": "AUD",
+        }, event_name="AIG Construction Index")
+        self.assertEqual(result["timestamp_status"], "MIDNIGHT_TIME_UNCONFIRMED")
+        self.assertEqual(result["analysis_timestamp_utc"], "")
+        self.assertEqual(result["analysis_date_source"], "2007-02-07")
+        self.assertEqual(result["date_correction_status"], "RECONSTRUCTED_FROM_TIMESTAMP_DATE_ONLY")
+
+    def test_reference_does_not_move_historical_event_into_current_cache_year(self):
+        reference = [{
+            "currency": "CAD", "event_key": "cpi m m",
+            "release_date_source": "2025-05-20",
+            "release_datetime_utc": "2025-05-20T15:30:00+00:00",
+            "actual": "-0.1%", "forecast": "-0.1%", "previous": "0.3%",
+            "source": "forex_factory_cache", "source_url": "",
+            "reference_row": "574",
+        }]
+        result = resolve_analysis_time({
+            "date": "2019-12-18", "datetime": "2019-12-18T13:30:00+00:00",
+            "currency": "CAD", "actual": "-0.1%", "forecast": "-0.1%",
+            "previous": "0.3%",
+        }, event_name="CPI m/m", reference_rows=reference)
+        self.assertEqual(result["analysis_timestamp_utc"], "2019-12-18T13:30:00+00:00")
+        self.assertEqual(result["analysis_date_source"], "2019-12-18")
+        self.assertNotEqual(result["time_reference_status"], "REFERENCE_MATCH_UNIQUE")
+
+    def test_reference_requires_value_and_date_evidence(self):
+        reference = [{
+            "currency": "USD", "event_key": "annual budget release",
+            "release_date_source": "2026-05-12",
+            "release_datetime_utc": "2026-05-12T12:30:00+00:00",
+            "actual": "", "forecast": "", "previous": "",
+            "source": "forex_factory_cache", "source_url": "",
+            "reference_row": "1",
+        }]
+        result = resolve_analysis_time({
+            "currency": "USD", "event": "Annual Budget Release",
+            "detail": "Frequency: Released annually",
+        }, event_name="Annual Budget Release", reference_rows=reference)
+        self.assertEqual(result["analysis_timestamp_utc"], "")
+        self.assertEqual(result["date_correction_status"], "MISSING_DATE")
+        self.assertNotEqual(result["time_reference_status"], "REFERENCE_MATCH_UNIQUE")
+
     def test_conflicting_timestamps_are_not_silently_overwritten(self):
         result = resolve_analysis_time({
             "date": "2025-01-02",
@@ -197,6 +244,30 @@ class SeriesAndValueTests(unittest.TestCase):
         )
         self.assertEqual(result["frequency"], "Q/Q")
         self.assertEqual(result["source_frequency_mismatch"], "YES")
+
+    def test_publication_cadence_is_not_mistaken_for_measurement_frequency(self):
+        monthly = resolve_event_identity(
+            "employment/unemployment_rate.csv",
+            {"event": "Unemployment Rate", "detail": "Source: BLS | Frequency: Released monthly"},
+        )
+        self.assertEqual(monthly["frequency"], "UNKNOWN")
+        self.assertEqual(monthly["release_cadence"], "MONTHLY")
+        self.assertEqual(monthly["release_cadence_raw"], "Released monthly")
+
+        annual = resolve_event_identity(
+            "other/annual_budget_release.csv",
+            {"event": "Annual Budget Release", "detail": "Source: Treasury | Frequency: Released annually"},
+        )
+        self.assertEqual(annual["frequency"], "UNKNOWN")
+        self.assertEqual(annual["release_cadence"], "ANNUAL")
+
+    def test_explicit_yoy_measurement_frequency_remains_yoy(self):
+        result = resolve_event_identity(
+            "inflation/cpi_y_y.csv",
+            {"event": "CPI y/y", "detail": "Frequency: Released monthly"},
+        )
+        self.assertEqual(result["frequency"], "Y/Y")
+        self.assertEqual(result["release_cadence"], "MONTHLY")
 
     def test_scalar_composite_text_and_placeholder_values_are_distinct(self):
         self.assertEqual(parse_value("+0.3%")["kind"], "NUMERIC")
