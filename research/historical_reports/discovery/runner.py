@@ -78,12 +78,28 @@ def run_discovery(
     # Re-read the same source files into lightweight records for the cross-file
     # UTC registry. Source CSVs remain read-only; this derived index is disposable.
     source_files = [scan_csv(path, root) for path in paths]
-    timestamp_inventory, event_registry, release_groups, duplicate_candidates, calendar_context, registry_summary = build_registry(source_files, reference_rows=reference_rows)
-    registry_summary["date_reference"] = {
-        "path": str(reference_path) if reference_path else "",
-        **reference_rows.summary(),
-        "status": "LOADED" if reference_rows else ("NOT_CONFIGURED" if reference_path is None else "NO_EXACT_MATCHING_ROWS"),
-    }
+    (
+        timestamp_inventory,
+        event_registry,
+        release_groups,
+        duplicate_candidates,
+        calendar_context,
+        registry_summary,
+    ) = build_registry(
+        source_files,
+        reference_rows=reference_rows,
+    )
+
+    date_reference_summary = reference_rows.summary()
+    date_reference_summary["path"] = str(reference_path) if reference_path else ""
+    if reference_rows:
+        date_reference_summary["status"] = "LOADED"
+    elif reference_path is None:
+        date_reference_summary["status"] = "NOT_CONFIGURED"
+    else:
+        date_reference_summary["status"] = "NO_EXACT_MATCHING_ROWS"
+
+    registry_summary["date_reference"] = date_reference_summary
     value_profile_rows, value_profile_summary = build_value_profile(source_files)
     result = DiscoveryResult(
         generated_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
