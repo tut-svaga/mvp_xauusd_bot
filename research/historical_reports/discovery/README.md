@@ -86,7 +86,7 @@ economic report CSVs. Regenerate the plan if the catalog has changed.
 From the repository root:
 
 \`\`\`powershell
-py -3 -m unittest tests.test_discovery_registry -v
+py -3 -m unittest tests.test_discovery_registry tests.test_analysis_preparation -v
 \`\`\`
 
 
