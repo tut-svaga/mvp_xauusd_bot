@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .catalog import check_manifest, compare_catalog
+from .analysis_time import load_date_reference
 from .currencies import validate_currencies
 from .dates import validate_dates
 from .events import validate_events
@@ -18,7 +19,7 @@ from .times import validate_times
 from .xau_quotes import scan_xau_quotes
 
 
-def _analyze(path: Path, root: Path) -> FileReport:
+def _analyze(path: Path, root: Path, *, reference_rows: list[dict[str, str]] | None = None) -> FileReport:
     source = scan_csv(path, root)
     report = FileReport(
         file=source.relative_path, category=source.category, size_bytes=source.byte_size,
@@ -30,11 +31,12 @@ def _analyze(path: Path, root: Path) -> FileReport:
         return report
 
     report.issues.extend(validate_schema(source))
-    date_issues, date_values = validate_dates(source)
+    reference_rows = reference_rows or []
+    date_issues, date_values = validate_dates(source, reference_rows=reference_rows)
     report.issues.extend(date_issues)
     report.first_date = min((d.isoformat() for d in date_values), default="")
     report.last_date = max((d.isoformat() for d in date_values), default="")
-    time_issues, sources, zones = validate_times(source)
+    time_issues, sources, zones = validate_times(source, reference_rows=reference_rows)
     report.issues.extend(time_issues)
     report.timestamp_sources.update(sources)
     report.timezone_offsets.update(zones)
@@ -59,15 +61,23 @@ def run_discovery(
     output_dir: Path,
     calendar_cache: Path | None = None,
     xau_root: Path | None = None,
+    date_reference: Path | None = None,
 ) -> DiscoveryResult:
     root = economic_data_dir.expanduser().resolve()
     output = output_dir.expanduser().resolve()
+    reference_path = date_reference.expanduser().resolve() if date_reference is not None else None
+    reference_rows = load_date_reference(reference_path)
     paths = discover_csv_files(root)
-    reports = [_analyze(path, root) for path in paths]
+    reports = [_analyze(path, root, reference_rows=reference_rows) for path in paths]
     # Re-read the same source files into lightweight records for the cross-file
     # UTC registry. Source CSVs remain read-only; this derived index is disposable.
     source_files = [scan_csv(path, root) for path in paths]
-    timestamp_inventory, event_registry, release_groups, duplicate_candidates, calendar_context, registry_summary = build_registry(source_files)
+    timestamp_inventory, event_registry, release_groups, duplicate_candidates, calendar_context, registry_summary = build_registry(source_files, reference_rows=reference_rows)
+    registry_summary[\"date_reference\"] = {
+        \"path\": str(reference_path) if reference_path else \"\",
+        \"records_loaded\": len(reference_rows),
+        \"status\": \"LOADED\" if reference_rows else (\"NOT_CONFIGURED\" if reference_path is None else \"NO_EXACT_MATCHING_ROWS\"),
+    }
     value_profile_rows, value_profile_summary = build_value_profile(source_files)
     result = DiscoveryResult(
         generated_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
