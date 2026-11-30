@@ -62,17 +62,37 @@ class DateReferenceIndex:
         self._exact: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
         self._base: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
         self._row_count = 0
+        self._rows: list[dict[str, str]] = []
         for row in rows:
             currency = row.get("currency", "").upper()
             event = row.get("event_key", "")
             if not currency or not event:
                 continue
             self._row_count += 1
+            self._rows.append(row)
             self._exact[(currency, event)].append(row)
             self._base[(currency, _event_base_key(event))].append(row)
 
     def __len__(self) -> int:
         return self._row_count
+
+    def summary(self) -> dict[str, Any]:
+        """Return reference coverage metadata for diagnostics."""
+        dates = sorted(
+            row.get("release_date_source") or row.get("release_datetime_utc", "")[:10]
+            for row in self._rows
+            if row.get("release_date_source") or row.get("release_datetime_utc")
+        )
+        currencies = sorted({row["currency"] for row in self._rows if row.get("currency")})
+        sources = sorted({row["source"] for row in self._rows if row.get("source")})
+        return {
+            "records_loaded": self._row_count,
+            "first_release_date": dates[0] if dates else "",
+            "last_release_date": dates[-1] if dates else "",
+            "currencies": currencies,
+            "currency_count": len(currencies),
+            "sources": sources,
+        }
 
     def candidates(self, currency: str, event: str) -> list[dict[str, str]]:
         exact = self._exact.get((currency, _event_key(event)), [])
