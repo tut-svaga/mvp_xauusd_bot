@@ -302,7 +302,7 @@ def resolve_event_time(
             analysis_date_utc=instant.date().isoformat(),
             analysis_date_source=final_date.isoformat(), date_basis="UTC_TIMESTAMP_REFERENCE",
             timestamp_source=f"reference:{reference['source']}:{reference['reference_row']}",
-            timestamp_status="KNOWN_UTC", timestamp_confidence="VERIFIED_REFERENCE",
+            timestamp_status="KNOWN_UTC", timestamp_confidence="EXACT_REFERENCE_MATCH",
             timestamp_conflict="NO", timestamp_conflict_class="REFERENCE_CONFIRMS_OR_OVERRIDES_SOURCE",
             date_check_status=correction, date_correction_status=correction,
             date_correction_reason=reason, date_original=original_date,
