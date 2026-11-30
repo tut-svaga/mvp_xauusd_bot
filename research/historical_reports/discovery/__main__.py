@@ -55,6 +55,8 @@ def main() -> int:
     print(f"Date reference matches: {registry.get('date_reference_matches', 0)}")
     reference = registry.get("date_reference", {})
     print(f"Date reference: {reference.get('status', 'NOT_CONFIGURED')}")
+    print(f"Reference coverage: {reference.get('first_release_date', '')} -> {reference.get('last_release_date', '')}")
+    print(f"Reference currencies: {', '.join(reference.get('currencies', [])) or 'none'}")
     print(f"Co-release groups: {registry.get('co_release_group_count', 0)}")
     print(f"Cross-file duplicate candidates: {registry.get('cross_file_duplicate_candidate_groups', 0)}")
     print(f"Output: {args.output_dir.expanduser().resolve()}")
