@@ -123,6 +123,9 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                 "source_file_frequency": identity["file_frequency"],
                 "series_frequency": frequency,
                 "series_frequency_status": "EXPLICIT" if frequency != "UNKNOWN" else "UNSPECIFIED",
+                "release_cadence_raw": identity.get("release_cadence_raw", ""),
+                "release_cadence": identity.get("release_cadence", "UNKNOWN"),
+                "release_cadence_status": identity.get("release_cadence_status", "NOT_PROVIDED"),
                 "source_frequency_mismatch": identity["source_frequency_mismatch"],
                 "series_key": series_key,
                 **time_info,
@@ -214,7 +217,10 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                 sc["numeric_surprise"] += bool(surprise)
                 meta = series_meta.setdefault(series_key, {
                     "series_key": series_key, "currency": currency, "event_name": event_name,
-                    "frequency": frequency, "categories": set(), "source_files": set(),
+                    "frequency": frequency,
+                    "release_cadence": identity.get("release_cadence", "UNKNOWN"),
+                    "release_cadence_raw": identity.get("release_cadence_raw", ""),
+                    "categories": set(), "source_files": set(),
                     "first_utc": "", "last_utc": "", "first_source_date": "", "last_source_date": "",
                 })
                 meta["categories"].add(source.category)
@@ -459,7 +465,10 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         meta = series_meta[key]
         series_registry.append({
             "series_key": key, "currency": meta["currency"], "event_name": meta["event_name"],
-            "frequency": meta["frequency"], "rows": counts["rows"],
+            "frequency": meta["frequency"],
+            "release_cadence": meta["release_cadence"],
+            "release_cadence_raw": meta["release_cadence_raw"],
+            "rows": counts["rows"],
             "source_files": ";".join(sorted(meta["source_files"])),
             "categories": ";".join(sorted(meta["categories"])),
             "first_timestamp_utc": meta["first_utc"], "last_timestamp_utc": meta["last_utc"],
@@ -589,6 +598,8 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "currency_status_counts": dict(sorted(Counter(row["currency_status"] for row in analysis_rows).items())),
         "event_class_counts": dict(sorted(Counter(row["event_class"] for row in analysis_rows).items())),
         "frequency_status_counts": dict(sorted(Counter(row["series_frequency_status"] for row in analysis_rows).items())),
+        "release_cadence_counts": dict(sorted(Counter(row["release_cadence"] for row in analysis_rows).items())),
+        "release_cadence_status_counts": dict(sorted(Counter(row["release_cadence_status"] for row in analysis_rows).items())),
         "timestamp_status_counts": dict(sorted(Counter(row["timestamp_status"] for row in analysis_rows).items())),
         "intraday_usable_rows": sum(row["is_intraday_usable"] == "YES" for row in analysis_rows),
         "daily_usable_rows": sum(row["is_daily_usable"] == "YES" for row in analysis_rows),
@@ -623,9 +634,9 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
 
 This is a derived dataset. The original source CSV files are read-only and are never modified.
 
-- `analysis_events.csv`: one row per source record. Original headers and values are preserved as JSON; normalized event identity, UTC fields, value types, comparisons, and co-release annotations are added.
+- `analysis_events.csv`: one row per source record. Original headers and values are preserved as JSON; normalized event identity, UTC/date-only fields, measurement frequency, publication cadence, value types, comparisons, and co-release annotations are added.
 - `report_readiness.csv`: readiness and supported analysis capabilities for every source report.
-- `series_registry.csv`: canonical series keys based on currency + event + frequency.
+- `series_registry.csv`: canonical series keys based on currency + event + measurement frequency; publication cadence is recorded separately.
 - `release_groups.csv`: distinct economic series sharing a UTC release minute; calendar context is excluded.
 - `duplicate_candidates.csv`: identical cross-file candidates. No row is deleted automatically.
 - `value_schema.csv`: Actual/Forecast/Previous data types, units, and composite-component profiles per series.
