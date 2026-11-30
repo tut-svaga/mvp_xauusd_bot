@@ -9,11 +9,15 @@ CSV files.
 - datetime_utc is the canonical timestamp for analysis.
 - Explicit offsets in legacy DateTime/datetime values are converted to UTC.
 - Naive local timestamps are not assigned a timezone.
+- Source dates are retained, while derived analysis dates are corrected only
+  when independent timestamp fields agree or an exact verified date-reference
+  row matches currency, event and reported values.
 - Date-only, midnight-only and 23:59:59 end-of-day sentinel values are
-  preserved in event_registry.csv with an explicit status and excluded from
-  minute-level release grouping.
-- event_registry.csv retains the original timestamp fields alongside the
-  normalized timestamp_utc so every conversion can be audited.
+  preserved with an explicit status and excluded from minute-level release
+  grouping until an exact reference provides the real release instant.
+- event_registry.csv retains the original timestamp fields alongside
+  timestamp_utc, analysis_date_source, date_correction_status and the reference
+  provenance so every correction can be audited.
 - Bank holidays and daylight-saving/time-change records remain in the registry
   but are written to calendar_context.csv, not treated as economic co-releases.
 - The original source columns remain unchanged.
@@ -84,3 +88,28 @@ From the repository root:
 \`\`\`powershell
 py -3 -m unittest tests.test_discovery_registry -v
 \`\`\`
+
+
+## Verified historical date reference
+
+Pass `--date-reference` when the source rows contain date-only, midnight or
+conflicting timestamps. The reference must contain exact release timestamps:
+
+- Trading Economics calendar CSV: `Date`, `Currency`, `Event`, `DateSpan`,
+  `SourceURL`; only `DateSpan=0` is used. Its `Date` is UTC.
+- Curated CSV: `Currency`, `Event`, `release_datetime_utc`,
+  `Verified=YES`, and `Source` or `SourceURL`.
+
+The resolver matches currency + event + all non-empty Actual/Forecast/Previous
+values present in both sources. Ambiguous matches and estimated timestamps are
+not used. A correction is written to the derived registry; raw economic data
+files remain unchanged.
+
+Example:
+
+```powershell
+py -3 -m research.historical_reports.discovery `
+  --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
+  --date-reference "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\historical_calendar_reference.csv" `
+  --output-dir "artifacts\research\discovery\run_003"
+```
