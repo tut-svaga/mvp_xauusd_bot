@@ -183,6 +183,7 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
             result.append({
                 "currency": currency,
                 "event_key": _event_key(event),
+                "release_date_source": parsed.date().isoformat(),
                 "release_datetime_utc": parsed.astimezone(UTC).isoformat(timespec="seconds"),
                 "actual": row.get("actual", ""),
                 "forecast": row.get("forecast", ""),
@@ -283,7 +284,8 @@ def resolve_event_time(
     reference, reference_status = _match_reference(values, event_name, references)
     if reference:
         instant = datetime.fromisoformat(reference["release_datetime_utc"]).astimezone(UTC)
-        corroborated_dates = {instant.date()}
+        reference_source_date = _parse_date(reference.get("release_date_source", "")) or instant.date()
+        corroborated_dates = {instant.date(), reference_source_date}
         for item in candidates:
             if item["utc"] is not None and abs((item["utc"] - instant).total_seconds()) <= 1:
                 corroborated_dates.add(item["value"].date())
@@ -292,7 +294,7 @@ def resolve_event_time(
             correction = "UNCHANGED"
             reason = "The source date is corroborated by the verified release timestamp."
         else:
-            final_date = instant.date()
+            final_date = reference_source_date
             correction = "CORRECTED_FROM_VERIFIED_REFERENCE" if source_date else "RECONSTRUCTED_FROM_VERIFIED_REFERENCE"
             reason = "The derived date was corrected from a unique verified reference matched by currency, event and reported values."
         return _result(
@@ -458,7 +460,7 @@ def resolve_event_time(
 
 def resolve_analysis_time(
     values: dict[str, str], *, event_name: str = "",
-    reference_rows: Iterable[dict[str, str]] = (), allow_midnight: bool = False,
+    reference_rows: Iterable[dict[str, str]] | DateReferenceIndex = (), allow_midnight: bool = False,
 ) -> dict[str, str]:
     """Backward-compatible facade; both Discovery and Analysis use this resolver."""
     return resolve_event_time(
