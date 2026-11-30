@@ -53,6 +53,45 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(result["analysis_date_source"], "2024-03-15")
         self.assertEqual(result["analysis_date_utc"], "")
 
+    def test_wrong_source_date_is_corrected_from_agreeing_timestamps(self):
+        result = resolve_analysis_time({
+            "date": "2025-01-03",
+            "datetime_utc": "2025-01-02T10:00:00+00:00",
+            "datetime": "2025-01-02T10:00:00+00:00",
+            "currency": "USD",
+        }, event_name="CPI m/m")
+        self.assertEqual(result["analysis_timestamp_utc"], "2025-01-02T10:00:00+00:00")
+        self.assertEqual(result["analysis_date_source"], "2025-01-02")
+        self.assertEqual(result["date_original"], "2025-01-03")
+        self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_TIMESTAMP_CONSENSUS")
+
+    def test_verified_reference_corrects_date_only_record(self):
+        reference = [{
+            "currency": "USD",
+            "event_key": "core pce price index m m",
+            "release_datetime_utc": "2025-01-30T13:30:00+00:00",
+            "actual": "0.3%", "forecast": "0.2%", "previous": "0.2%",
+            "source": "official-calendar", "source_url": "https://example.org/release",
+            "reference_row": "12",
+        }]
+        result = resolve_analysis_time({
+            "date": "2025-01-31", "currency": "USD",
+            "actual": "0.3%", "forecast": "0.2%", "previous": "0.2%",
+        }, event_name="Core PCE Price Index m/m", reference_rows=reference)
+        self.assertEqual(result["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
+        self.assertEqual(result["analysis_date_source"], "2025-01-30")
+        self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
+        self.assertEqual(result["time_reference_source"], "official-calendar")
+
+    def test_conflicting_timestamps_are_not_silently_overwritten(self):
+        result = resolve_analysis_time({
+            "date": "2025-01-02",
+            "datetime_utc": "2025-01-02T10:00:00+00:00",
+            "datetime": "2025-01-02T11:00:00+00:00",
+        })
+        self.assertEqual(result["analysis_timestamp_utc"], "")
+        self.assertEqual(result["date_correction_status"], "UNRESOLVED_DATE_CONFLICT")
+
 
 class SeriesAndValueTests(unittest.TestCase):
     def test_cpi_header_conflict_routes_qoq_to_qoq_series(self):
