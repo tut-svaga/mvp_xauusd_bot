@@ -183,7 +183,7 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
                         yield row_number, positional_row(cells)
         else:
             header_names = [
-                str(name or "").strip().lstrip("\\ufeff")
+                str(name or "").strip().lstrip("\ufeff")
                 for name in first_row
             ]
             headers = {name.casefold() for name in header_names}
@@ -201,7 +201,7 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
                         for index in range(min(len(header_names), len(cells)))
                     }
                     row = {
-                        str(key or "").strip().lstrip("\\ufeff").casefold(): _clean(value)
+                        str(key or "").strip().lstrip("\ufeff").casefold(): _clean(value)
                         for key, value in raw.items() if key is not None
                     }
                     yield row_number, row
@@ -278,41 +278,85 @@ def _match_reference(
     values: dict[str, str], event_name: str,
     references: Iterable[dict[str, str]] | DateReferenceIndex,
 ) -> tuple[dict[str, str] | None, str]:
+    """Match a calendar row only when values AND the source date anchor agree.
+
+    A current calendar cache is not a historical event database. Matching only
+    on currency/event (or on repeated blank values) can attach a 2007 event to
+    a 2026 release with the same label. Every accepted match therefore needs
+    at least one reported value and every available source date/timestamp
+    representation must be within one calendar day of the candidate release.
+    """
     currency = _clean(values.get("currency", "")).upper()
-    event = _event_key(event_name or values.get("event", "") or values.get("event_name", ""))
+    event_value = event_name or values.get("event", "") or values.get("event_name", "")
+    event = _event_key(event_value)
     if not currency or not event:
         return None, "NO_REFERENCE_KEY"
-    event_value = event_name or values.get("event", "") or values.get("event_name", "")
+
     if isinstance(references, DateReferenceIndex):
         candidates = references.candidates(currency, event_value)
     else:
-        candidates = [r for r in references if r.get("currency") == currency and r.get("event_key") == event]
+        candidates = [
+            row for row in references
+            if row.get("currency", "").upper() == currency
+            and row.get("event_key", "") == event
+        ]
         if not candidates:
             base_event = _event_base_key(event_value)
             candidates = [
-                r for r in references
-                if r.get("currency") == currency and _event_base_key(r.get("event", r.get("event_key", ""))) == base_event
+                row for row in references
+                if row.get("currency", "").upper() == currency
+                and _event_base_key(row.get("event", row.get("event_key", ""))) == base_event
             ]
     if not candidates:
         return None, "NO_REFERENCE_MATCH"
+
     supplied = {
         field: _value_key(values.get(field, ""))
         for field in VALUE_FIELDS
         if _clean(values.get(field, "")).casefold() not in MISSING
     }
-    if supplied:
-        candidates = [
-            r for r in candidates
-            if all(_value_key(r.get(field, "")) == value and value for field, value in supplied.items())
-        ]
-    elif len(candidates) != 1:
-        return None, "REFERENCE_AMBIGUOUS_NO_VALUES"
-    by_instant: dict[str, list[dict[str, str]]] = defaultdict(list)
+    if not supplied:
+        return None, "REFERENCE_REJECTED_NO_VALUE_EVIDENCE"
+
+    anchor_dates: list[date] = []
+    for field in ("date", *TIMESTAMP_FIELDS):
+        parsed_date = _parse_date(values.get(field, ""))
+        if parsed_date and parsed_date not in anchor_dates:
+            anchor_dates.append(parsed_date)
+    if not anchor_dates:
+        return None, "REFERENCE_REJECTED_NO_DATE_ANCHOR"
+
+    dated_candidates: list[dict[str, str]] = []
     for candidate in candidates:
+        reference_source_date = _parse_date(candidate.get("release_date_source", ""))
+        reference_utc_date = _parse_date(candidate.get("release_datetime_utc", ""))
+        known_dates = [value for value in (reference_source_date, reference_utc_date) if value]
+        # A source-local date and its UTC representation can straddle midnight,
+        # but no source anchor may be years away from the reference event.
+        if known_dates and all(
+            min(abs((anchor - known).days) for known in known_dates) <= 1
+            for anchor in anchor_dates
+        ):
+            dated_candidates.append(candidate)
+    if not dated_candidates:
+        return None, "REFERENCE_REJECTED_OUTSIDE_DATE_WINDOW"
+
+    matched = [
+        row for row in dated_candidates
+        if all(
+            _value_key(row.get(field, "")) == value and value
+            for field, value in supplied.items()
+        )
+    ]
+    if not matched:
+        return None, "NO_REFERENCE_MATCH"
+
+    by_instant: dict[str, list[dict[str, str]]] = defaultdict(list)
+    for candidate in matched:
         by_instant[candidate["release_datetime_utc"]].append(candidate)
     if len(by_instant) == 1:
         return next(iter(by_instant.values()))[0], "REFERENCE_MATCH_UNIQUE"
-    return None, "REFERENCE_AMBIGUOUS" if by_instant else "NO_REFERENCE_MATCH"
+    return None, "REFERENCE_AMBIGUOUS"
 
 
 def _result(**values: Any) -> dict[str, str]:
@@ -332,11 +376,37 @@ def _result(**values: Any) -> dict[str, str]:
     return result
 
 
+def _source_timestamp_date(
+    candidates: list[dict[str, Any]],
+) -> tuple[date | None, str, bool]:
+    """Return a source-calendar date, its field and whether date fields conflict."""
+    preferred_fields = ("datetime_local", "datetime", "date_time", "datetime_utc")
+    local_dates = {
+        item["value"].date()
+        for item in candidates
+        if item["field"] in {"datetime_local", "datetime", "date_time"}
+    }
+    local_conflict = bool(local_dates) and (max(local_dates) - min(local_dates)).days > 1
+
+    for field in preferred_fields:
+        for item in candidates:
+            if item["field"] == field:
+                return item["value"].date(), field, local_conflict
+    return None, "", local_conflict
+
+
 def resolve_event_time(
     values: dict[str, str], *, event_name: str = "",
     reference_rows: Iterable[dict[str, str]] | DateReferenceIndex = (), allow_midnight: bool = False,
 ) -> dict[str, str]:
-    """Resolve canonical UTC time and repair wrong dates only when evidence agrees."""
+    """Resolve event time conservatively while preserving usable calendar dates.
+
+    A valid source timestamp takes precedence over a partial/current calendar
+    cache. Calendar references can rescue a date-only/ambiguous row only when
+    reported values match and the source date anchor is within one day.
+    Midnight, end-of-day and timezone-unknown timestamps remain non-intraday,
+    but their calendar date is retained for daily studies.
+    """
     original_date = _clean(values.get("date", ""))
     source_date = _parse_date(original_date)
     parse_errors: list[str] = []
@@ -356,46 +426,40 @@ def resolve_event_time(
             "end_of_day": _is_end_of_day(parsed),
         })
 
-    references = reference_rows
-    reference, reference_status = _match_reference(values, event_name, references)
-    if reference:
-        instant = datetime.fromisoformat(reference["release_datetime_utc"]).astimezone(UTC)
-        reference_source_date = _parse_date(reference.get("release_date_source", "")) or instant.date()
-        corroborated_dates = {instant.date(), reference_source_date}
-        for item in candidates:
-            if item["utc"] is not None and abs((item["utc"] - instant).total_seconds()) <= 1:
-                corroborated_dates.add(item["value"].date())
-        if source_date and source_date in corroborated_dates:
-            final_date = source_date
-            correction = "UNCHANGED"
-            reason = "The source date is corroborated by the exact calendar reference timestamp."
-        else:
-            final_date = reference_source_date
-            correction = "CORRECTED_FROM_DATE_REFERENCE" if source_date else "RECONSTRUCTED_FROM_DATE_REFERENCE"
-            reason = "The derived date was corrected from a unique exact calendar reference matched by currency, event and reported values."
-        return _result(
-            analysis_timestamp_utc=instant.isoformat(timespec="seconds"),
-            analysis_date_utc=instant.date().isoformat(),
-            analysis_date_source=final_date.isoformat(), date_basis="UTC_TIMESTAMP_REFERENCE",
-            timestamp_source=f"reference:{reference['source']}:{reference['reference_row']}",
-            timestamp_status="KNOWN_UTC", timestamp_confidence="EXACT_REFERENCE_MATCH",
-            timestamp_conflict="NO", timestamp_conflict_class="REFERENCE_CONFIRMS_OR_OVERRIDES_SOURCE",
-            date_check_status=correction, date_correction_status=correction,
-            date_correction_reason=reason, date_original=original_date,
-            timestamp_parse_errors=";".join(parse_errors),
-            time_reference_status=reference_status, time_reference_source=reference["source"],
-            time_reference_url=reference["source_url"],
-        )
+    references_configured = bool(reference_rows)
+    reference_status = "NOT_CONFIGURED" if not references_configured else "SOURCE_TIMESTAMP_PREFERRED"
 
-    # A UTC-formatted twin of a local 23:59:59 sentinel is also a placeholder.
-    sentinel_instants = [c["utc"] for c in candidates if c["end_of_day"] and c["utc"] is not None]
-    usable = [
-        c for c in candidates
-        if not c["end_of_day"] and not (
-            c["utc"] is not None and any(abs((c["utc"] - s).total_seconds()) <= 1 for s in sentinel_instants)
-        )
+    # Remove end-of-day sentinels and their timezone-shifted twins. A local
+    # midnight placeholder likewise invalidates a matching UTC twin, but the
+    # midnight source field is retained as a date-only candidate.
+    sentinel_instants = [
+        item["utc"] for item in candidates
+        if item["end_of_day"] and item["utc"] is not None
     ]
-    exact = [c for c in usable if not c["midnight"] and c["utc"] is not None]
+    midnight_instants = [
+        item["utc"] for item in candidates
+        if item["midnight"] and item["utc"] is not None
+    ]
+    usable = []
+    for item in candidates:
+        if item["end_of_day"]:
+            continue
+        if item["utc"] is not None and any(
+            abs((item["utc"] - sentinel).total_seconds()) <= 1
+            for sentinel in sentinel_instants
+        ):
+            continue
+        if not item["midnight"] and item["utc"] is not None and any(
+            abs((item["utc"] - midnight).total_seconds()) <= 1
+            for midnight in midnight_instants
+        ):
+            continue
+        usable.append(item)
+
+    exact = [
+        item for item in usable
+        if not item["midnight"] and item["utc"] is not None
+    ]
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in exact:
         groups[item["utc"].replace(microsecond=0).isoformat()].append(item)
@@ -406,10 +470,14 @@ def resolve_event_time(
     conflict_class = "NONE"
     status = "MISSING_OR_INVALID"
     confidence = "NONE"
+
     if groups:
         ranked = sorted(
             groups.items(),
-            key=lambda pair: (len(pair[1]), any(x["field"] == "datetime_utc" for x in pair[1])),
+            key=lambda pair: (
+                len(pair[1]),
+                any(item["field"] == "datetime_utc" for item in pair[1]),
+            ),
             reverse=True,
         )
         key, best = ranked[0]
@@ -436,7 +504,10 @@ def resolve_event_time(
             conflict_class = "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE"
             status = "TIMESTAMP_CONFLICT_REVIEW"
 
-    midnight_items = [c for c in usable if c["midnight"] and c["utc"] is not None]
+    midnight_items = [
+        item for item in usable
+        if item["midnight"] and item["utc"] is not None
+    ]
     if instant is None and midnight_items:
         midnight_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for item in midnight_items:
@@ -451,39 +522,98 @@ def resolve_event_time(
 
     if instant is None and sentinel_instants and not usable:
         status = "END_OF_DAY_PLACEHOLDER"
-    elif instant is None and candidates and all(c["end_of_day"] for c in candidates):
+    elif instant is None and candidates and all(item["end_of_day"] for item in candidates):
         status = "END_OF_DAY_PLACEHOLDER"
     if instant is None and status == "MISSING_OR_INVALID" and candidates:
-        status = "TIMEZONE_UNKNOWN" if any(c["utc"] is None for c in candidates) else "END_OF_DAY_PLACEHOLDER"
+        status = "TIMEZONE_UNKNOWN" if any(item["utc"] is None for item in candidates) else "END_OF_DAY_PLACEHOLDER"
 
-    # date + time is corroboration only. A naive local wall clock never becomes UTC by guessing.
-    date_raw, time_raw = _clean(values.get("date", "")), _clean(values.get("time", ""))
-    combined = parse_datetime(f"{date_raw}T{time_raw}") if date_raw and time_raw else None
-    if instant is not None and combined is not None:
-        wall_match = any(combined.replace(tzinfo=None) == c["value"].replace(tzinfo=None) for c in chosen)
-        instant_match = bool(
-            combined.tzinfo is not None and combined.utcoffset() is not None
-            and abs((combined.astimezone(UTC) - instant).total_seconds()) <= 1
-        )
-        if wall_match or instant_match:
-            confidence = "HIGH_CORROBORATED"
+    # Only consult a calendar reference if source fields did not establish an
+    # exact UTC instant. This prevents a single current cache row from replacing
+    # an older, explicitly timestamped historical report.
+    if instant is None and references_configured:
+        reference, reference_status = _match_reference(values, event_name, reference_rows)
+        if reference:
+            reference_instant = datetime.fromisoformat(
+                reference["release_datetime_utc"]
+            ).astimezone(UTC)
+            reference_source_date = (
+                _parse_date(reference.get("release_date_source", ""))
+                or reference_instant.date()
+            )
+            correction = (
+                "UNCHANGED"
+                if source_date and source_date in {reference_source_date, reference_instant.date()}
+                else "CORRECTED_FROM_DATE_REFERENCE" if source_date
+                else "RECONSTRUCTED_FROM_DATE_REFERENCE"
+            )
+            reason = (
+                "A unique calendar reference matched the currency, event, reported values "
+                "and source date within the permitted one-day window."
+            )
+            return _result(
+                analysis_timestamp_utc=reference_instant.isoformat(timespec="seconds"),
+                analysis_date_utc=reference_instant.date().isoformat(),
+                analysis_date_source=reference_source_date.isoformat(),
+                date_basis="UTC_TIMESTAMP_REFERENCE",
+                timestamp_source=f"reference:{reference['source']}:{reference['reference_row']}",
+                timestamp_status="KNOWN_UTC", timestamp_confidence="EXACT_REFERENCE_MATCH",
+                timestamp_conflict="NO", timestamp_conflict_class="REFERENCE_CONFIRMS_OR_RESOLVES",
+                date_check_status=correction, date_correction_status=correction,
+                date_correction_reason=reason, date_original=original_date,
+                timestamp_parse_errors=";".join(parse_errors),
+                time_reference_status=reference_status,
+                time_reference_source=reference["source"],
+                time_reference_url=reference["source_url"],
+            )
 
-    timestamp_source = "+".join(c["field"] for c in chosen) if chosen else "+".join(c["field"] for c in usable or candidates)
+    # A source timestamp may carry a valid calendar date even when its clock
+    # component is a placeholder or its timezone is unknown. Keep it for daily
+    # analysis, but never promote it to an M1 timestamp.
+    timestamp_source = (
+        "+".join(item["field"] for item in chosen)
+        if chosen else "+".join(item["field"] for item in usable or candidates)
+    )
     if instant is not None:
-        winning_dates = {c["value"].date() for c in chosen}
+        combined_raw = _clean(values.get("date", "")) + "T" + _clean(values.get("time", ""))
+        combined = parse_datetime(combined_raw) if combined_raw != "T" else None
+        if combined is not None:
+            wall_match = any(
+                combined.replace(tzinfo=None) == item["value"].replace(tzinfo=None)
+                for item in chosen
+            )
+            instant_match = bool(
+                combined.tzinfo is not None and combined.utcoffset() is not None
+                and abs((combined.astimezone(UTC) - instant).total_seconds()) <= 1
+            )
+            if wall_match or instant_match:
+                confidence = "HIGH_CORROBORATED"
+
+        winning_dates = {item["value"].date() for item in chosen}
         winning_dates.add(instant.date())
         if source_date and source_date in winning_dates:
             final_date = source_date
             correction = "UNCHANGED"
-            reason = "The source date agrees with the corroborated timestamp's local or UTC calendar date."
+            reason = "The source date agrees with the selected source timestamp's local or UTC calendar date."
         else:
-            primary = next((c for c in chosen if c["field"] == "datetime_utc"), chosen[0] if chosen else None)
-            repaired_date = primary["utc"].date() if primary and primary["field"] == "datetime_utc" else (
-                primary["value"].date() if primary else instant.date()
+            primary = next(
+                (item for item in chosen if item["field"] == "datetime_utc"),
+                chosen[0] if chosen else None,
+            )
+            repaired_date = (
+                primary["utc"].date()
+                if primary and primary["field"] == "datetime_utc"
+                else primary["value"].date() if primary else instant.date()
             )
             final_date = repaired_date
-            correction = "CORRECTED_FROM_TIMESTAMP_CONSENSUS" if source_date else "RECONSTRUCTED_FROM_TIMESTAMP"
-            reason = "The source date did not agree with the corroborated timestamp; the derived date was repaired."
+            correction = (
+                "CORRECTED_FROM_TIMESTAMP_CONSENSUS" if source_date and len(chosen) >= 2
+                else "CORRECTED_FROM_EXPLICIT_TIMESTAMP" if source_date
+                else "RECONSTRUCTED_FROM_TIMESTAMP"
+            )
+            reason = (
+                "The source date disagreed with the selected timestamp; the derived date was updated "
+                "in the analysis dataset while original source values remain preserved."
+            )
         return _result(
             analysis_timestamp_utc=instant.isoformat(timespec="seconds"),
             analysis_date_utc=instant.date().isoformat(),
@@ -493,44 +623,71 @@ def resolve_event_time(
             timestamp_conflict_class=conflict_class, date_check_status=correction,
             date_correction_status=correction, date_correction_reason=reason,
             date_original=original_date, timestamp_parse_errors=";".join(parse_errors),
-            time_reference_status=reference_status if references else "NOT_CONFIGURED",
+            time_reference_status=reference_status,
         )
 
+    timestamp_date, timestamp_date_field, timestamp_date_conflict = _source_timestamp_date(candidates)
+    date_conflict = timestamp_date_conflict
+    if source_date and timestamp_date and abs((source_date - timestamp_date).days) > 1:
+        date_conflict = True
+
     if source_date:
-        if conflict:
+        final_date = source_date
+        if date_conflict:
             correction = "UNRESOLVED_DATE_CONFLICT"
-            reason = "Timestamp fields disagree and no verified reference matched; the source date was not overwritten."
+            reason = (
+                "The source date and timestamp-derived calendar dates disagree by more than one day; "
+                "the source date is retained, but this row is excluded from daily and intraday sets pending review."
+            )
         elif status == "MIDNIGHT_TIME_UNCONFIRMED":
             correction = "DATE_ONLY_MIDNIGHT_UNCONFIRMED"
-            reason = "Midnight is not treated as a confirmed publication time; source date retained."
+            reason = "Midnight is a date-only placeholder; the source calendar date is retained and no release time is inferred."
         elif status == "END_OF_DAY_PLACEHOLDER":
             correction = "DATE_ONLY_END_OF_DAY_PLACEHOLDER"
-            reason = "23:59:59 is an end-of-day sentinel, not a release time; source date retained."
+            reason = "23:59:59 is an end-of-day sentinel; the source calendar date is retained without an exact release time."
         elif status == "TIMEZONE_UNKNOWN":
             correction = "DATE_ONLY_TIMEZONE_UNKNOWN"
-            reason = "The source clock time has no reliable timezone; no UTC instant was guessed."
+            reason = "The source clock time has no reliable timezone; the source date is retained for daily analysis only."
+        elif conflict:
+            correction = "DATE_ONLY_TIMESTAMP_CONFLICT"
+            reason = "Timestamp fields disagree on the exact time, but the source calendar date remains usable for daily analysis."
         else:
             correction = "DATE_ONLY_PRESERVED"
             reason = "Only a calendar date is available; no exact release instant can be established."
-        if status == "MISSING_OR_INVALID":
-            status = "DATE_ONLY"
-        return _result(
-            analysis_date_source=source_date.isoformat(),
-            analysis_date_utc=sentinel_instants[0].date().isoformat() if status == "END_OF_DAY_PLACEHOLDER" and sentinel_instants else "",
-            date_basis="SOURCE_CALENDAR_DATE",
-            timestamp_source=timestamp_source, timestamp_status=status,
-            timestamp_confidence="DATE_ONLY", timestamp_conflict="YES" if conflict else "NO",
-            timestamp_conflict_class=conflict_class, date_check_status=correction,
-            date_correction_status=correction, date_correction_reason=reason,
-            date_original=original_date, timestamp_parse_errors=";".join(parse_errors),
-            time_reference_status=reference_status if references else "NOT_CONFIGURED",
+    elif timestamp_date and not date_conflict:
+        final_date = timestamp_date
+        correction = "RECONSTRUCTED_FROM_TIMESTAMP_DATE_ONLY"
+        reason = (
+            f"The date was extracted from source field {timestamp_date_field}; its clock component is not "
+            "accepted as an exact release time, so the row is eligible for daily but not M1 analysis."
+        )
+    else:
+        final_date = None
+        correction = "UNRESOLVED_DATE_CONFLICT" if date_conflict else "MISSING_DATE"
+        reason = (
+            "Timestamp fields contain conflicting calendar dates; no date was selected automatically."
+            if date_conflict else
+            "No reliable calendar date or timestamp was available."
         )
 
+    if status == "MISSING_OR_INVALID" and final_date:
+        status = "DATE_ONLY"
     return _result(
+        analysis_date_source=final_date.isoformat() if final_date else "",
+        analysis_date_utc="",
+        date_basis="SOURCE_CALENDAR_DATE" if source_date else (
+            "SOURCE_TIMESTAMP_DATE_ONLY" if final_date else "UNKNOWN"
+        ),
         timestamp_source=timestamp_source, timestamp_status=status,
-        timestamp_conflict="YES" if conflict else "NO", timestamp_conflict_class=conflict_class,
-        date_original=original_date, timestamp_parse_errors=";".join(parse_errors),
-        time_reference_status=reference_status if references else "NOT_CONFIGURED",
+        timestamp_confidence="DATE_ONLY" if final_date else "NONE",
+        timestamp_conflict="YES" if conflict else "NO",
+        timestamp_conflict_class=(
+            "SOURCE_DATE_TIMESTAMP_DATE_DISAGREE" if date_conflict else conflict_class
+        ),
+        date_check_status=correction, date_correction_status=correction,
+        date_correction_reason=reason, date_original=original_date,
+        timestamp_parse_errors=";".join(parse_errors),
+        time_reference_status=reference_status,
     )
 
 
