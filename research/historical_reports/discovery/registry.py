@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from .models import CsvFile
-from .timestamps import resolve_utc_timestamp, utc_iso
+from .timestamps import utc_iso
 from .analysis_time import resolve_analysis_time
 
 
@@ -157,8 +157,18 @@ def build_registry(
                 "row": row["row"], "category": row["category"],
                 "currency": row["currency"], "event": row["event"],
                 "event_class": "CALENDAR_CONTEXT" if is_calendar_context(row["event"]) else "ECONOMIC_EVENT",
-                "date": row["date"], "time": row["time"],
+                "date": row["date"], "source_date_raw": row["source_date_raw"],
+                "analysis_date_source": row["analysis_date_source"],
+                "analysis_date_utc": row["analysis_date_utc"],
+                "date_correction_status": row["date_correction_status"],
+                "date_correction_reason": row["date_correction_reason"],
+                "date_original": row["date_original"], "date_basis": row["date_basis"],
+                "time": row["time"],
                 "timestamp_source": row["timestamp_source"], "timestamp_status": row["timestamp_status"],
+                "timestamp_confidence": row["timestamp_confidence"],
+                "timestamp_conflict_class": row["timestamp_conflict_class"],
+                "time_reference_source": row["time_reference_source"],
+                "time_reference_url": row["time_reference_url"],
                 "source_datetime_utc": values.get("datetime_utc", ""),
                 "source_datetime_local": values.get("datetime_local", ""),
                 "source_datetime": values.get("datetime", ""),
