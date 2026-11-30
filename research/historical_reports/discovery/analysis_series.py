@@ -40,7 +40,15 @@ def _release_cadence(values: dict[str, str]) -> tuple[str, str, str]:
         return "", "UNKNOWN", "NOT_PROVIDED"
     raw = re.sub(r"\s+", " ", match.group(1)).strip()
     text = raw.casefold()
-    if re.search(r"\b(monthly|per month|each month|every month)\b", text):
+    if re.search(r"\b(variable|irregular|as needed)\b", text):
+        cadence = "VARIABLE"
+    elif re.search(r"\b(twice per year|twice a year|semi[- ]annual)\b", text):
+        cadence = "SEMIANNUAL"
+    elif re.search(r"\b(twice per month|twice a month)\b", text):
+        cadence = "TWICE_MONTHLY"
+    elif re.search(r"\b(\d+\s+times per year|times annually|times a year)\b", text):
+        cadence = "N_TIMES_PER_YEAR"
+    elif re.search(r"\b(monthly|per month|each month|every month)\b", text):
         cadence = "MONTHLY"
     elif re.search(r"\b(weekly|per week|each week|every week)\b", text):
         cadence = "WEEKLY"
@@ -48,14 +56,8 @@ def _release_cadence(values: dict[str, str]) -> tuple[str, str, str]:
         cadence = "QUARTERLY"
     elif re.search(r"\b(annually|annual|yearly|per year|each year|every year)\b", text):
         cadence = "ANNUAL"
-    elif re.search(r"\b(twice per year|twice a year|semi[- ]annual)\b", text):
-        cadence = "SEMIANNUAL"
-    elif re.search(r"\b(twice per month|twice a month)\b", text):
-        cadence = "TWICE_MONTHLY"
     elif re.search(r"\b(daily|every day|per day)\b", text):
         cadence = "DAILY"
-    elif re.search(r"\b(variable|irregular|as needed)\b", text):
-        cadence = "VARIABLE"
     else:
         cadence = "OTHER_OR_UNCLEAR"
     return raw, cadence, "EXPLICIT_METADATA"
