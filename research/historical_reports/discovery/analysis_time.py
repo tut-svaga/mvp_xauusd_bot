@@ -297,7 +297,7 @@ def resolve_event_time(
             reason = "The source date is corroborated by the verified release timestamp."
         else:
             final_date = reference_source_date
-            correction = "CORRECTED_FROM_VERIFIED_REFERENCE" if source_date else "RECONSTRUCTED_FROM_VERIFIED_REFERENCE"
+            correction = "CORRECTED_FROM_DATE_REFERENCE" if source_date else "RECONSTRUCTED_FROM_DATE_REFERENCE"
             reason = "The derived date was corrected from a unique verified reference matched by currency, event and reported values."
         return _result(
             analysis_timestamp_utc=instant.isoformat(timespec="seconds"),
