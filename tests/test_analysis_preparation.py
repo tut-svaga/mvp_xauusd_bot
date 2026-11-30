@@ -121,6 +121,33 @@ class TimestampTests(unittest.TestCase):
             self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_DATE_REFERENCE")
             self.assertEqual(result["time_reference_source"], "forex_factory_cache")
 
+    def test_prepare_analysis_automatically_uses_adjacent_forex_factory_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_root = Path(tmp) / "data"
+            economic_root = data_root / "economic_data"
+            output = Path(tmp) / "analysis_ready"
+            event_dir = economic_root / "inflation"
+            event_dir.mkdir(parents=True)
+            (data_root / "forex_factory_cache.csv").write_text(
+                "DateTime,Currency,Impact,Event,Actual,Forecast,Previous,Detail,date,time,datetime_local,datetime_utc,currency,impact,event,actual,forecast,previous,source,source_url,detail_url\n"
+                "2025-01-30T15:30:00+02:00,USD,High,Core PCE Price Index,0.3%,0.2%,0.2%,,2025-01-30,15:30:00,2025-01-30T15:30:00+02:00,2025-01-30T13:30:00+00:00,USD,High,Core PCE Price Index,0.3%,0.2%,0.2%,forexfactory-html,https://www.forexfactory.com/calendar,https://www.forexfactory.com/calendar\n",
+                encoding="utf-8",
+            )
+            (event_dir / "core_pce_price_index_m_m.csv").write_text(
+                "Event,date,currency,actual,forecast,previous\n"
+                "Core PCE Price Index m/m,2025-01-31,USD,0.3%,0.2%,0.2%\n",
+                encoding="utf-8",
+            )
+            summary = prepare_analysis_data(economic_root, output)
+            self.assertEqual(summary["date_reference"]["records_loaded"], 1)
+            self.assertEqual(summary["date_reference_matches"], 1)
+            with (output / "analysis_events.csv").open(encoding="utf-8-sig", newline="") as handle:
+                events = list(csv.DictReader(handle))
+            self.assertEqual(events[0]["analysis_date_source"], "2025-01-30")
+            self.assertEqual(events[0]["analysis_timestamp_utc"], "2025-01-30T13:30:00+00:00")
+            self.assertEqual(events[0]["date_correction_status"], "CORRECTED_FROM_DATE_REFERENCE")
+            self.assertEqual(events[0]["is_intraday_usable"], "YES")
+
     def test_trading_economics_reference_loader_uses_only_exact_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "calendar.csv"
