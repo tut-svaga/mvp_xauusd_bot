@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Iterable
 
-from .analysis_time import resolve_analysis_time
+from .analysis_time import DateReferenceIndex, resolve_analysis_time
 from .models import CsvFile, Issue
 
 TIMESTAMP_FIELDS = ("datetime_utc", "datetime_local", "datetime", "date_time")
@@ -34,7 +34,7 @@ def parse_datetime(raw: str):
 
 
 def validate_times(
-    csv_file: CsvFile, *, reference_rows: Iterable[dict[str, str]] = (),
+    csv_file: CsvFile, *, reference_rows: Iterable[dict[str, str]] | DateReferenceIndex = (),
 ) -> tuple[list[Issue], dict[str, int], dict[str, int]]:
     issues: list[Issue] = []
     sources: Counter[str] = Counter()
