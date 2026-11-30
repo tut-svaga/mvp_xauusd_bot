@@ -598,7 +598,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "date_reference_matches": sum(row.get("time_reference_status") == "REFERENCE_MATCH_UNIQUE" for row in analysis_rows),
         "date_reference": {
             "path": str(reference_path) if reference_path else "",
-            "records_loaded": len(reference_rows),
+            **reference_rows.summary(),
             "status": "LOADED" if reference_rows else ("NOT_CONFIGURED" if reference_path is None else "NO_EXACT_MATCHING_ROWS"),
         },
         "corrected_date_rows": sum(str(row.get("date_correction_status", "")).startswith("CORRECTED_") for row in analysis_rows),
@@ -715,8 +715,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Corrected dates:           {summary['corrected_date_rows']}")
         print(f"Reconstructed dates:       {summary['reconstructed_date_rows']}")
         print(f"Unresolved dates:          {summary['unresolved_date_rows']}")
-        print(f"Date reference rows loaded: {summary['date_reference']['records_loaded']}")
-        print(f"Rows matched to date reference: {summary['date_reference_matches']}")
+        reference = summary["date_reference"]
+        print(f"Date reference rows loaded: {reference['records_loaded']}")
+        print(f"Date reference coverage:    {reference['first_release_date']} -> {reference['last_release_date']}")
+        print(f"Date reference currencies:  {', '.join(reference['currencies']) or 'none'}")
+        print(f"Rows matched to reference:  {summary['date_reference_matches']}")
 
         print(f"Intraday-usable rows:      {summary['intraday_usable_rows']}")
         print(f"Daily-usable rows:          {summary['daily_usable_rows']}")
