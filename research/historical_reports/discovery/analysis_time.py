@@ -236,7 +236,10 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
             result.append({
                 "currency": currency,
                 "event_key": _event_key(event),
-                "release_date_source": parsed.date().isoformat(),
+                "release_date_source": (
+                    _parse_date(row.get("date", "")).isoformat()
+                    if _parse_date(row.get("date", "")) else parsed.date().isoformat()
+                ),
                 "release_datetime_utc": parsed.astimezone(UTC).isoformat(timespec="seconds"),
                 "actual": row.get("actual", ""),
                 "forecast": row.get("forecast", ""),
