@@ -90,7 +90,7 @@ py -3 -m unittest tests.test_discovery_registry tests.test_analysis_preparation 
 \`\`\`
 
 
-## Verified historical date reference
+## Exact historical date reference
 
 Discovery automatically loads `data/forex_factory_cache.csv` (the same file
 passed to `--calendar-cache`) as a date reference when it has the Forex Factory
