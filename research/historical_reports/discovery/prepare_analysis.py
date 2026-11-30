@@ -702,7 +702,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Corrected dates:           {summary['corrected_date_rows']}")
         print(f"Reconstructed dates:       {summary['reconstructed_date_rows']}")
         print(f"Unresolved dates:          {summary['unresolved_date_rows']}")
-        print(f"Verified reference rows:   {summary['date_reference']['records_loaded']}")
+        print(f"Date reference rows loaded: {summary['date_reference']['records_loaded']}")
 
         print(f"Intraday-usable rows:      {summary['intraday_usable_rows']}")
         print(f"Daily-usable rows:          {summary['daily_usable_rows']}")
