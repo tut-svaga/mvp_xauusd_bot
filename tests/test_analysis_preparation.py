@@ -186,7 +186,7 @@ class TimestampTests(unittest.TestCase):
             folder.mkdir(parents=True)
             source = folder / "aig_index.csv"
             source.write_text(
-                "Event,datetime,currency,actual,previous,detail\\n"
+                "Event,datetime,currency,actual,previous,detail\n"
                 "AIG Construction Index,2007-02-07T00:00:00+03:30,AUD,48.4,52.1,Frequency: Released monthly\\n",
                 encoding="utf-8",
             )
