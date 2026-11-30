@@ -187,6 +187,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
             counts["corrected_date_rows"] += str(time_info.get("date_correction_status", "")).startswith("CORRECTED_")
             counts["reconstructed_date_rows"] += str(time_info.get("date_correction_status", "")).startswith("RECONSTRUCTED_")
             counts["unresolved_date_rows"] += str(time_info.get("date_correction_status", "")).startswith("UNRESOLVED_")
+            counts["date_reference_matches"] += time_info.get("time_reference_status") == "REFERENCE_MATCH_UNIQUE"
             counts["date_conflict_rows"] += (
                 time_info.get("date_check_status", "").endswith("REVIEW")
                 or str(time_info.get("date_correction_status", "")).startswith("UNRESOLVED_")
@@ -594,6 +595,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "numeric_surprise_rows": sum(bool(row["surprise_numeric"]) for row in analysis_rows),
         "composite_value_rows": sum(any(row[f"{field}_type"] == "MULTI_NUMERIC" for field in VALUE_FIELDS) for row in analysis_rows),
         "date_repair_log_rows": len(date_repairs), "report_reassignment_rows": len(reassignments),
+        "date_reference_matches": sum(row.get("time_reference_status") == "REFERENCE_MATCH_UNIQUE" for row in analysis_rows),
         "date_reference": {
             "path": str(reference_path) if reference_path else "",
             "records_loaded": len(reference_rows),
