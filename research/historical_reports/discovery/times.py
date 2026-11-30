@@ -58,16 +58,18 @@ def validate_times(
                 severity, code, resolved.get("date_correction_reason", status),
                 csv_file.relative_path, record.row_number, "datetime",
             ))
-        if resolved.get("timestamp_conflict_class") == "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED":
+        if resolved.get("timestamp_conflict_class") in {
+            "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED", "LOCAL_FIELD_DIFFERS_CANONICAL_UTC",
+        }:
             issues.append(Issue(
                 "INFO", "TIMESTAMP_OUTLIER_IGNORED",
-                "A conflicting timestamp field was ignored because the other timestamp fields agreed on one UTC instant.",
+                "A minority timestamp field was ignored because multiple timestamp fields agreed on one UTC instant.",
                 csv_file.relative_path, record.row_number, "datetime",
             ))
         if resolved.get("time_reference_status") == "REFERENCE_AMBIGUOUS":
             issues.append(Issue(
                 "WARNING", "DATE_REFERENCE_AMBIGUOUS",
-                "More than one verified reference date matched this event and reported values.",
+                "More than one exact reference date matched this event and reported values.",
                 csv_file.relative_path, record.row_number, "date",
             ))
     return issues, dict(sources), dict(zones)
