@@ -129,8 +129,8 @@ class TimestampTests(unittest.TestCase):
             event_dir = economic_root / "inflation"
             event_dir.mkdir(parents=True)
             (data_root / "forex_factory_cache.csv").write_text(
-                "DateTime,Currency,Impact,Event,Actual,Forecast,Previous,Detail,date,time,datetime_local,datetime_utc,currency,impact,event,actual,forecast,previous,source,source_url,detail_url\n"
-                "2025-01-30T15:30:00+02:00,USD,High,Core PCE Price Index,0.3%,0.2%,0.2%,,2025-01-30,15:30:00,2025-01-30T15:30:00+02:00,2025-01-30T13:30:00+00:00,USD,High,Core PCE Price Index,0.3%,0.2%,0.2%,forexfactory-html,https://www.forexfactory.com/calendar,https://www.forexfactory.com/calendar\n",
+                "2025-01-30T15:30:00+02:00,USD,High,Core PCE Price Index,0.3%,0.2%,0.2%,,2025-01-30,15:30:00,2025-01-30T15:30:00+02:00,2025-01-30T13:30:00+00:00,USD,High,Core PCE Price Index,0.3%,0.2%,0.2%,forexfactory-html,https://www.forexfactory.com/calendar,https://www.forexfactory.com/calendar\n"
+                "2025-01-30T23:59:59+02:00,USD,Low,Bank Holiday,,,,,2025-01-30,23:59:59,2025-01-30T23:59:59+02:00,2025-01-30T21:59:59+00:00,USD,Low,Bank Holiday,,,,forexfactory-html,https://www.forexfactory.com/calendar,https://www.forexfactory.com/calendar\n",
                 encoding="utf-8",
             )
             (event_dir / "core_pce_price_index_m_m.csv").write_text(
