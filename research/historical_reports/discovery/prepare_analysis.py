@@ -610,7 +610,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "policy": {
             "canonical_time": "UTC; explicit offsets converted; naive local times are not assigned zones",
             "unknown_time": "midnight and 23:59:59 placeholders are retained as date-only, not assigned exact release instants",
-            "date_handling": "derived source-calendar dates are corrected only from corroborating timestamp fields or an exact verified reference; original source dates are retained",
+            "date_handling": "derived source-calendar dates are corrected only from corroborating timestamp fields or an exact matched calendar reference; original source dates are retained",
             "unresolved_dates": "date conflicts without enough evidence remain unresolved and are excluded from intraday eligibility",
             "reference_matching": "exact currency + event + available Actual/Forecast/Previous values; ambiguous matches are rejected",
             "value_handling": "raw values retained; scalar numbers normalized; multi-values split positionally; categorical values retained",
@@ -669,7 +669,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--date-reference",
         type=Path,
         default=None,
-        help="Optional exact, verified historical release timestamp CSV.",
+        help="Exact historical release timestamp CSV; defaults to adjacent forex_factory_cache.csv.",
     )
     parser.add_argument(
         "--overwrite",
@@ -716,6 +716,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Reconstructed dates:       {summary['reconstructed_date_rows']}")
         print(f"Unresolved dates:          {summary['unresolved_date_rows']}")
         print(f"Date reference rows loaded: {summary['date_reference']['records_loaded']}")
+        print(f"Rows matched to date reference: {summary['date_reference_matches']}")
 
         print(f"Intraday-usable rows:      {summary['intraday_usable_rows']}")
         print(f"Daily-usable rows:          {summary['daily_usable_rows']}")
