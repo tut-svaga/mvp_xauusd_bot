@@ -83,6 +83,25 @@ class TimestampTests(unittest.TestCase):
         self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
         self.assertEqual(result["time_reference_source"], "official-calendar")
 
+    def test_reference_preserves_source_calendar_date_across_utc_midnight(self):
+        reference = [{
+            "currency": "USD",
+            "event_key": "employment change",
+            "release_date_source": "2025-01-30",
+            "release_datetime_utc": "2025-01-29T21:30:00+00:00",
+            "actual": "100K", "forecast": "90K", "previous": "80K",
+            "source": "forex_factory_cache", "source_url": "",
+            "reference_row": "4",
+        }]
+        result = resolve_analysis_time({
+            "date": "2025-01-28", "currency": "USD",
+            "actual": "100K", "forecast": "90K", "previous": "80K",
+        }, event_name="Employment Change", reference_rows=reference)
+        self.assertEqual(result["analysis_timestamp_utc"], "2025-01-29T21:30:00+00:00")
+        self.assertEqual(result["analysis_date_source"], "2025-01-30")
+        self.assertEqual(result["analysis_date_utc"], "2025-01-29")
+        self.assertEqual(result["date_correction_status"], "CORRECTED_FROM_VERIFIED_REFERENCE")
+
     def test_forex_factory_cache_explicit_datetime_is_usable_reference(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "forex_factory_cache.csv"
