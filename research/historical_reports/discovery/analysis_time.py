@@ -279,7 +279,12 @@ def resolve_event_time(
             )
             if len(ranked) > 1:
                 conflict = True
-                conflict_class = "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED"
+                outliers = [item for _, rows in ranked[1:] for item in rows]
+                conflict_class = (
+                    "LOCAL_FIELD_DIFFERS_CANONICAL_UTC"
+                    if any(item["field"] == "datetime_local" for item in outliers)
+                    else "CONSENSUS_TIMESTAMP_OUTLIER_IGNORED"
+                )
         else:
             conflict = True
             conflict_class = "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE"
@@ -298,7 +303,9 @@ def resolve_event_time(
         elif status == "MISSING_OR_INVALID":
             status = "MIDNIGHT_TIME_UNCONFIRMED"
 
-    if instant is None and candidates and all(c["end_of_day"] for c in candidates):
+    if instant is None and sentinel_instants and not usable:
+        status = "END_OF_DAY_PLACEHOLDER"
+    elif instant is None and candidates and all(c["end_of_day"] for c in candidates):
         status = "END_OF_DAY_PLACEHOLDER"
     if instant is None and status == "MISSING_OR_INVALID" and candidates:
         status = "TIMEZONE_UNKNOWN" if any(c["utc"] is None for c in candidates) else "END_OF_DAY_PLACEHOLDER"
@@ -359,8 +366,12 @@ def resolve_event_time(
         else:
             correction = "DATE_ONLY_PRESERVED"
             reason = "Only a calendar date is available; no exact release instant can be established."
+        if status == "MISSING_OR_INVALID":
+            status = "DATE_ONLY"
         return _result(
-            analysis_date_source=source_date.isoformat(), date_basis="SOURCE_CALENDAR_DATE",
+            analysis_date_source=source_date.isoformat(),
+            analysis_date_utc=sentinel_instants[0].date().isoformat() if status == "END_OF_DAY_PLACEHOLDER" and sentinel_instants else "",
+            date_basis="SOURCE_CALENDAR_DATE",
             timestamp_source=timestamp_source, timestamp_status=status,
             timestamp_confidence="DATE_ONLY", timestamp_conflict="YES" if conflict else "NO",
             timestamp_conflict_class=conflict_class, date_check_status=correction,
