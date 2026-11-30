@@ -649,8 +649,8 @@ def resolve_event_time(
             correction = "DATE_ONLY_TIMEZONE_UNKNOWN"
             reason = "The source clock time has no reliable timezone; the source date is retained for daily analysis only."
         elif conflict:
-            correction = "DATE_ONLY_TIMESTAMP_CONFLICT"
-            reason = "Timestamp fields disagree on the exact time, but the source calendar date remains usable for daily analysis."
+            correction = "UNRESOLVED_DATE_CONFLICT"
+            reason = "Timestamp fields disagree and no unique instant can be selected; the source date is retained for audit but excluded from analysis until reviewed."
         else:
             correction = "DATE_ONLY_PRESERVED"
             reason = "Only a calendar date is available; no exact release instant can be established."
