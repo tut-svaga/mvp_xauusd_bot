@@ -48,7 +48,13 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
     if target.exists() and any(target.iterdir()) and not overwrite:
         raise FileExistsError(f"Output directory is not empty: {target}. Choose a new directory or pass --overwrite.")
 
-    reference_path = date_reference.expanduser().resolve() if date_reference is not None else None
+    if date_reference is not None:
+        reference_path = date_reference.expanduser().resolve()
+    else:
+        # Mirror Discovery's default: data/forex_factory_cache.csv next to
+        # the economic_data directory is automatically used when present.
+        candidate_reference = source_root.parent / "forex_factory_cache.csv"
+        reference_path = candidate_reference if candidate_reference.is_file() else None
     reference_rows = load_date_reference(reference_path)
     paths = discover_csv_files(source_root)
     if not paths:
