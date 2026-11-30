@@ -81,7 +81,7 @@ def build_registry(
             correction_statuses[correction] += 1
             corrected_date_rows += correction.startswith("CORRECTED_")
             unresolved_date_rows += correction.startswith("UNRESOLVED_")
-            reference_resolved_rows += time_info.get("timestamp_confidence") == "VERIFIED_REFERENCE"
+            reference_resolved_rows += time_info.get("timestamp_confidence") == "EXACT_REFERENCE_MATCH"
             if not timestamp:
                 event_registry_rows.append({
                     "event_ref": f"{csv_file.relative_path}:{record.row_number}",
@@ -272,7 +272,7 @@ def build_registry(
         "rows_with_known_utc_time": known_rows,
         "corrected_date_rows": corrected_date_rows,
         "unresolved_date_rows": unresolved_date_rows,
-        "verified_reference_rows_used": reference_resolved_rows,
+        "date_reference_matches": reference_resolved_rows,
         "date_correction_status_counts": dict(sorted(correction_statuses.items())),
         "time_status_counts": dict(sorted(global_status.items())),
         "known_utc_coverage_pct": round(100.0 * known_rows / total_rows, 2) if total_rows else 0.0,
