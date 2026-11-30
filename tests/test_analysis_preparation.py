@@ -1,0 +1,117 @@
+import csv
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from research.historical_reports.discovery.analysis_series import resolve_event_identity
+from research.historical_reports.discovery.analysis_time import resolve_analysis_time
+from research.historical_reports.discovery.analysis_values import parse_value
+from research.historical_reports.discovery.prepare_analysis import prepare_analysis_data
+
+
+class TimestampTests(unittest.TestCase):
+    def test_explicit_offset_converts_to_utc(self):
+        result = resolve_analysis_time({"datetime": "2025-01-02T04:30:00+03:00"})
+        self.assertEqual(result["analysis_timestamp_utc"], "2025-01-02T01:30:00+00:00")
+
+    def test_naive_local_time_is_not_assigned_timezone(self):
+        result = resolve_analysis_time({"datetime": "2025-01-02 09:30:00"})
+        self.assertEqual(result["timestamp_status"], "TIMEZONE_UNKNOWN")
+        self.assertEqual(result["analysis_timestamp_utc"], "")
+
+    def test_midnight_is_date_only(self):
+        result = resolve_analysis_time({"datetime_utc": "2025-01-02T00:00:00+00:00"})
+        self.assertEqual(result["timestamp_status"], "MIDNIGHT_TIME_UNCONFIRMED")
+        self.assertEqual(result["analysis_timestamp_utc"], "")
+
+    def test_end_of_day_local_sentinel_with_utc_rendering_is_not_intraday(self):
+        result = resolve_analysis_time({
+            "datetime_utc": "2025-01-02T20:29:59+00:00",
+            "datetime": "2025-01-02T20:29:59+00:00",
+            "datetime_local": "2025-01-02T23:59:59+03:30",
+            "date": "2025-01-02",
+        })
+        self.assertEqual(result["timestamp_status"], "END_OF_DAY_PLACEHOLDER")
+        self.assertEqual(result["analysis_timestamp_utc"], "")
+        self.assertEqual(result["analysis_date_utc"], "2025-01-02")
+
+    def test_explicit_utc_wins_and_mislabeled_local_is_audited(self):
+        result = resolve_analysis_time({
+            "datetime_utc": "2025-04-30T01:30:00+00:00",
+            "datetime": "2025-04-30T01:30:00+00:00",
+            "datetime_local": "2025-04-30T04:30:00+00:00",
+            "date": "2025-04-30",
+            "time": "01:30:00",
+        })
+        self.assertEqual(result["analysis_timestamp_utc"], "2025-04-30T01:30:00+00:00")
+        self.assertEqual(result["timestamp_conflict_class"], "LOCAL_FIELD_DIFFERS_CANONICAL_UTC")
+
+    def test_date_only_remains_daily_usable_date(self):
+        result = resolve_analysis_time({"date": "2024-03-15"})
+        self.assertEqual(result["timestamp_status"], "DATE_ONLY")
+        self.assertEqual(result["analysis_date_source"], "2024-03-15")
+        self.assertEqual(result["analysis_date_utc"], "")
+
+
+class SeriesAndValueTests(unittest.TestCase):
+    def test_cpi_header_conflict_routes_qoq_to_qoq_series(self):
+        result = resolve_event_identity(
+            "inflation/trimmed_mean_cpi_q_q.csv",
+            {
+                "event": "Trimmed Mean CPI q/q",
+                "__header_conflict_values__": json.dumps({
+                    "event": ["Trimmed Mean CPI q/q", "Trimmed Mean CPI m/m"]
+                }),
+            },
+        )
+        self.assertEqual(result["event_name"], "Trimmed Mean CPI q/q")
+        self.assertEqual(result["frequency"], "Q/Q")
+
+    def test_explicit_event_frequency_overrides_misfiled_filename(self):
+        result = resolve_event_identity(
+            "inflation/trimmed_mean_cpi_m_m.csv",
+            {"event": "Trimmed Mean CPI q/q"},
+        )
+        self.assertEqual(result["frequency"], "Q/Q")
+        self.assertEqual(result["source_frequency_mismatch"], "YES")
+
+    def test_scalar_composite_text_and_placeholder_values_are_distinct(self):
+        self.assertEqual(parse_value("+0.3%")["kind"], "NUMERIC")
+        self.assertEqual(parse_value("1.73|2.5")["kind"], "MULTI_NUMERIC")
+        self.assertEqual(parse_value("Increased")["kind"], "TEXT")
+        self.assertEqual(parse_value("--")["kind"], "PLACEHOLDER")
+
+
+class EndToEndTests(unittest.TestCase):
+    def test_all_rows_preserved_and_conflicted_timestamp_excluded_from_m1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "economic_data"
+            out = Path(tmp) / "analysis_ready"
+            folder = root / "inflation"
+            folder.mkdir(parents=True)
+            source = folder / "cpi_m_m.csv"
+            source.write_text(
+                "Event,datetime_utc,datetime,currency,actual,forecast,previous,date,time\n"
+                "CPI m/m,2025-01-02T10:00:00+00:00,2025-01-02T10:00:00+00:00,USD,0.3%,0.2%,0.1%,2025-01-02,10:00:00\n"
+                "CPI m/m,2025-01-03T10:00:00+00:00,2025-01-03T11:00:00+00:00,USD,0.4%,0.3%,0.2%,2025-01-03,10:00:00\n",
+                encoding="utf-8",
+            )
+            before = source.read_bytes()
+            summary = prepare_analysis_data(root, out)
+            self.assertEqual(summary["source_rows_read"], 2)
+            self.assertEqual(summary["analysis_event_rows_written"], 2)
+            self.assertTrue(summary["rows_preserved"])
+            self.assertEqual(source.read_bytes(), before)
+            with (out / "analysis_events.csv").open(encoding="utf-8-sig", newline="") as handle:
+                events = list(csv.DictReader(handle))
+            conflict = next(row for row in events if row["source_row"] == "3")
+            self.assertEqual(conflict["is_intraday_usable"], "NO")
+            with (out / "report_readiness.csv").open(encoding="utf-8-sig", newline="") as handle:
+                readiness = list(csv.DictReader(handle))
+            self.assertEqual(readiness[0]["readiness_status"], "READY_WITH_TIME_REVIEW")
+            self.assertEqual(readiness[0]["unresolved_timestamp_conflict_rows"], "1")
+
+
+if __name__ == "__main__":
+    unittest.main()
