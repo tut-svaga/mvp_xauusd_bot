@@ -55,6 +55,32 @@ def _event_base_key(value: str) -> str:
     return re.sub(r"\s+(?:m m|q q|y y|w w)$", "", key)
 
 
+class DateReferenceIndex:
+    """O(1)-keyed index of exact release-reference rows."""
+
+    def __init__(self, rows: Iterable[dict[str, str]]) -> None:
+        self._exact: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+        self._base: dict[tuple[str, str], list[dict[str, str]]] = defaultdict(list)
+        self._row_count = 0
+        for row in rows:
+            currency = row.get("currency", "").upper()
+            event = row.get("event_key", "")
+            if not currency or not event:
+                continue
+            self._row_count += 1
+            self._exact[(currency, event)].append(row)
+            self._base[(currency, _event_base_key(event))].append(row)
+
+    def __len__(self) -> int:
+        return self._row_count
+
+    def candidates(self, currency: str, event: str) -> list[dict[str, str]]:
+        exact = self._exact.get((currency, _event_key(event)), [])
+        if exact:
+            return exact
+        return self._base.get((currency, _event_base_key(event)), [])
+
+
 def _value_key(value: str) -> str:
     return re.sub(r"\s+", "", _clean(value).casefold().replace("−", "-"))
 
@@ -86,7 +112,7 @@ def _to_utc(value: datetime, field: str) -> tuple[datetime | None, str]:
     return None, "TIMEZONE_UNKNOWN"
 
 
-def load_date_reference(path: Path | None) -> list[dict[str, str]]:
+def load_date_reference(path: Path | None) -> DateReferenceIndex:
     """Read exact verified timestamps; estimated or unverified records are ignored.
 
     Accepted formats:
@@ -147,7 +173,7 @@ def load_date_reference(path: Path | None) -> list[dict[str, str]]:
                 "source_url": url,
                 "reference_row": str(row_number),
             })
-    return result
+    return DateReferenceIndex(result)
 
 
 def _match_reference(
@@ -157,13 +183,17 @@ def _match_reference(
     event = _event_key(event_name or values.get("event", "") or values.get("event_name", ""))
     if not currency or not event:
         return None, "NO_REFERENCE_KEY"
-    candidates = [r for r in references if r.get("currency") == currency and r.get("event_key") == event]
-    if not candidates:
-        base_event = _event_base_key(event_name or values.get("event", "") or values.get("event_name", ""))
-        candidates = [
-            r for r in references
-            if r.get("currency") == currency and _event_base_key(r.get("event", r.get("event_key", ""))) == base_event
-        ]
+    event_value = event_name or values.get("event", "") or values.get("event_name", "")
+    if isinstance(references, DateReferenceIndex):
+        candidates = references.candidates(currency, event_value)
+    else:
+        candidates = [r for r in references if r.get("currency") == currency and r.get("event_key") == event]
+        if not candidates:
+            base_event = _event_base_key(event_value)
+            candidates = [
+                r for r in references
+                if r.get("currency") == currency and _event_base_key(r.get("event", r.get("event_key", ""))) == base_event
+            ]
     if not candidates:
         return None, "NO_REFERENCE_MATCH"
     supplied = {
@@ -227,7 +257,7 @@ def resolve_event_time(
             "end_of_day": _is_end_of_day(parsed),
         })
 
-    references = tuple(reference_rows)
+    references = reference_rows
     reference, reference_status = _match_reference(values, event_name, references)
     if reference:
         instant = datetime.fromisoformat(reference["release_datetime_utc"]).astimezone(UTC)
