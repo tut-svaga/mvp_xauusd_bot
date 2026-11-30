@@ -211,10 +211,20 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
             parsed = parse_datetime(raw_ts)
             if parsed is None:
                 continue
-            # A 23:59:59 Forex Factory timestamp is a calendar-date sentinel,
-            # not an actual publication instant. Do not use it as a reference.
-            if forex_factory_exact and parsed.hour == 23 and parsed.minute == 59 and parsed.second == 59:
-                continue
+            # A 23:59:59 value in any of the Forex Factory source/local/UTC
+            # timestamp columns is an end-of-day sentinel. Its UTC rendering
+            # may be 20:29:59 or 21:29:59, so inspect every representation.
+            if forex_factory_exact:
+                sentinel_found = False
+                for field in ("datetime", "datetime_local", "datetime_utc"):
+                    source_value = parse_datetime(row.get(field, ""))
+                    if source_value and source_value.hour == 23 and source_value.minute == 59 and source_value.second == 59:
+                        sentinel_found = True
+                        break
+                if sentinel_found or (
+                    parsed.hour == 23 and parsed.minute == 59 and parsed.second == 59
+                ):
+                    continue
             utc_named = any(row.get(k) for k in ("release_datetime_utc", "datetime_utc", "timestamp_utc"))
             if parsed.tzinfo is None or parsed.utcoffset() is None:
                 # Only explicitly UTC-named fields, or TE Date with DateSpan=0,
