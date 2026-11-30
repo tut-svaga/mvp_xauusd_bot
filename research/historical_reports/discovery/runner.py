@@ -65,7 +65,13 @@ def run_discovery(
 ) -> DiscoveryResult:
     root = economic_data_dir.expanduser().resolve()
     output = output_dir.expanduser().resolve()
-    reference_path = date_reference.expanduser().resolve() if date_reference is not None else None
+    if date_reference is not None:
+        reference_path = date_reference.expanduser().resolve()
+    else:
+        # The same Forex Factory cache used for inspection is also the default
+        # historical date reference when its schema contains exact timestamps.
+        candidate_reference = calendar_cache.expanduser().resolve() if calendar_cache is not None else None
+        reference_path = candidate_reference if candidate_reference and candidate_reference.is_file() else None
     reference_rows = load_date_reference(reference_path)
     paths = discover_csv_files(root)
     reports = [_analyze(path, root, reference_rows=reference_rows) for path in paths]
