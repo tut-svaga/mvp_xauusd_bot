@@ -562,3 +562,15 @@ This is a derived dataset. The original source CSV files are read-only and are n
 - `release_groups.csv`: distinct economic series sharing a UTC release minute; calendar context is excluded.
 - `duplicate_candidates.csv`: identical cross-file candidates. No row is deleted automatically.
 - `value_schema.csv`: Actual/Forecast/Previous data types, units, and composite-component profiles per series.
+
+- `date_repair_log.csv`: explicit, auditable timestamp/date decisions; no guessed timezone is applied.
+- `report_reassignments.csv`: report rows routed by event identity and frequency, with source provenance.
+- `cpi_series_audit.csv`: CPI family and frequency review, including q/q versus m/m conflicts.
+- `value_components.csv`: parsed components of composite values, preserving original text.
+- `preparation_issues.csv`: unresolved or review-worthy rows.
+- `preparation_summary.json`: row counts, readiness totals, policies, and output provenance.
+
+All source rows are retained. Duplicate candidates are flagged for review, never removed automatically.
+"""
+    (target / "README.md").write_text(readme, encoding="utf-8")
+    return summary
