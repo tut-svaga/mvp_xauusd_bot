@@ -130,24 +130,63 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
         raise FileNotFoundError(f"Date reference CSV not found: {source_path}")
     result: list[dict[str, str]] = []
     with source_path.open("r", encoding="utf-8-sig", errors="replace", newline="") as handle:
-        reader = csv.DictReader(handle)
-        headers = {
-            str(name or "").strip().lstrip("\ufeff").casefold()
-            for name in (reader.fieldnames or [])
-        }
-        # Forex Factory's full event export has DateTime with an explicit
-        # ISO-8601 offset, Currency, Impact, Event, Actual, Forecast,
-        # Previous and Detail. This is a usable exact reference only when
-        # each row's timestamp itself carries an explicit UTC offset.
-        forex_factory_export = {
-            "datetime", "currency", "impact", "event", "actual",
-            "forecast", "previous", "detail",
-        }.issubset(headers)
-        for row_number, raw in enumerate(reader, start=2):
-            row = {
-                str(k or "").strip().lstrip("\ufeff").casefold(): _clean(v)
-                for k, v in raw.items() if k is not None
-            }
+        reader = csv.reader(handle)
+        first_row = next(reader, None)
+        if not first_row:
+            return DateReferenceIndex([])
+
+        # The project's active Forex Factory cache is often headerless with
+        # 21 positional columns. Detect it by an ISO timestamp in column 0
+        # and map the known layout used by create_calendar_reports.py.
+        first_timestamp = parse_datetime(_clean(first_row[0] if first_row else ""))
+        positional_forex_factory = len(first_row) >= 18 and first_timestamp is not None
+
+        if positional_forex_factory:
+            forex_factory_export = True
+
+            def normalized_rows():
+                def positional_row(cells: list[str]) -> dict[str, str]:
+                    def at(index: int) -> str:
+                        return _clean(cells[index]) if len(cells) > index else ""
+                    return {
+                        "datetime": at(0), "currency": at(1), "impact": at(2),
+                        "event": at(3), "actual": at(4), "forecast": at(5),
+                        "previous": at(6), "detail": at(7), "date": at(8),
+                        "time": at(9), "datetime_local": at(10),
+                        "datetime_utc": at(11), "source": at(18),
+                        "source_url": at(19), "detail_url": at(20),
+                    }
+
+                yield 2, positional_row(first_row)
+                for row_number, cells in enumerate(reader, start=3):
+                    if cells:
+                        yield row_number, positional_row(cells)
+        else:
+            header_names = [
+                str(name or "").strip().lstrip("\\ufeff")
+                for name in first_row
+            ]
+            headers = {name.casefold() for name in header_names}
+            forex_factory_export = {
+                "datetime", "currency", "impact", "event", "actual",
+                "forecast", "previous", "detail",
+            }.issubset(headers)
+
+            def normalized_rows():
+                for row_number, cells in enumerate(reader, start=2):
+                    if not cells:
+                        continue
+                    raw = {
+                        header_names[index]: cells[index]
+                        for index in range(min(len(header_names), len(cells)))
+                    }
+                    row = {
+                        str(key or "").strip().lstrip("\\ufeff").casefold(): _clean(value)
+                        for key, value in raw.items() if key is not None
+                    }
+                    yield row_number, row
+
+        for row_number, row in normalized_rows():
             currency = row.get("currency", "").upper()
             event = row.get("event", row.get("event_name", ""))
             url = row.get("sourceurl", row.get("source_url", ""))
@@ -157,7 +196,9 @@ def load_date_reference(path: Path | None) -> DateReferenceIndex:
             # SourceURL points to the official releasing institution, not to TE itself.
             te_exact = span == "0" and bool(url)
             curated = row.get("verified", "").casefold() in {"yes", "true", "1", "verified"} and bool(url or row.get("source"))
-            forex_factory_exact = forex_factory_export and bool(row.get("datetime", ""))
+            forex_factory_exact = forex_factory_export and bool(
+                row.get("datetime_utc") or row.get("datetime")
+            )
             if not currency or not event or not (te_exact or curated or forex_factory_exact):
                 continue
             if span and span not in {"0", "exact", "confirmed", "high"}:
