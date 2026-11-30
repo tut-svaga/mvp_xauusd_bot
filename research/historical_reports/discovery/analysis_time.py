@@ -113,7 +113,7 @@ def _to_utc(value: datetime, field: str) -> tuple[datetime | None, str]:
 
 
 def load_date_reference(path: Path | None) -> DateReferenceIndex:
-    """Read exact calendar timestamps; estimated or unverified records are ignored.
+    """Read exact calendar timestamps; estimated or unverified reference rows are ignored.
 
     Accepted formats:
     1) Trading Economics export with Date, Currency, Event, DateSpan=0 and a
@@ -348,11 +348,11 @@ def resolve_event_time(
         if source_date and source_date in corroborated_dates:
             final_date = source_date
             correction = "UNCHANGED"
-            reason = "The source date is corroborated by the verified release timestamp."
+            reason = "The source date is corroborated by the exact calendar reference timestamp."
         else:
             final_date = reference_source_date
             correction = "CORRECTED_FROM_DATE_REFERENCE" if source_date else "RECONSTRUCTED_FROM_DATE_REFERENCE"
-            reason = "The derived date was corrected from a unique verified reference matched by currency, event and reported values."
+            reason = "The derived date was corrected from a unique exact calendar reference matched by currency, event and reported values."
         return _result(
             analysis_timestamp_utc=instant.isoformat(timespec="seconds"),
             analysis_date_utc=instant.date().isoformat(),
