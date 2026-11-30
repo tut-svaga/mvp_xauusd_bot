@@ -51,7 +51,7 @@ From the repository root:
 py -3 -m research.historical_reports.discovery \`
   --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" \`
   --calendar-cache "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\forex_factory_cache.csv" \`
-  --xau-root "E:\work\XAU_gold\XAUUSD\raw"
+  --xau-root "D:\Ser_prog\XAUUSD\raw"
 \`\`\`
 
 ## Catalog metadata refresh
@@ -92,11 +92,17 @@ py -3 -m unittest tests.test_discovery_registry tests.test_analysis_preparation 
 
 ## Verified historical date reference
 
-Pass `--date-reference` when the source rows contain date-only, midnight or
-conflicting timestamps. The reference must contain exact release timestamps:
+Discovery automatically loads `data/forex_factory_cache.csv` (the same file
+passed to `--calendar-cache`) as a date reference when it has the Forex Factory
+full-event schema and explicit-offset `DateTime` values. A custom reference
+can be supplied with `--date-reference`. Pass it when the source rows contain
+date-only, midnight or conflicting timestamps. Accepted references:
 
 - Trading Economics calendar CSV: `Date`, `Currency`, `Event`, `DateSpan`,
   `SourceURL`; only `DateSpan=0` is used. Its `Date` is UTC.
+- Forex Factory full export: `DateTime`, `Currency`, `Impact`, `Event`,
+  `Actual`, `Forecast`, `Previous`, `Detail`; `DateTime` must include an
+  explicit UTC offset, and `23:59:59` date sentinels are discarded.
 - Curated CSV: `Currency`, `Event`, `release_datetime_utc`,
   `Verified=YES`, and `Source` or `SourceURL`.
 
