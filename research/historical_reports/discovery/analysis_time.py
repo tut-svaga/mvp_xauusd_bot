@@ -52,7 +52,7 @@ def _event_key(value: str) -> str:
 def _event_base_key(value: str) -> str:
     """Remove only an explicit trailing release frequency for reference matching."""
     key = _event_key(value)
-    return re.sub(r"\\s+(?:m m|q q|y y|w w)$", "", key)
+    return re.sub(r"\s+(?:m m|q q|y y|w w)$", "", key)
 
 
 def _value_key(value: str) -> str:
@@ -93,7 +93,7 @@ def load_date_reference(path: Path | None) -> list[dict[str, str]]:
     1) Curated CSV with Currency, Event, release_datetime_utc, Verified=YES,
        and Source or SourceURL.
     2) Trading Economics export with Date, Currency, Event, DateSpan=0 and a
-       SourceURL on tradingeconomics.com. DateSpan=1 estimates are not accepted.
+       non-empty SourceURL. DateSpan=1 estimates are not accepted.
     """
     if path is None:
         return []
