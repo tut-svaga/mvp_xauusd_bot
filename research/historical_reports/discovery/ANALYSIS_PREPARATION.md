@@ -31,8 +31,8 @@ Use a new output folder for each run. The command refuses to overwrite a non-emp
 - UTC is the canonical timeline. Explicit offsets are converted to UTC.
 - A naive value in `datetime_utc` may be interpreted as UTC; naive local timestamps are not assigned a timezone.
 - Midnight and `23:59:59` sentinels remain date-level records, not exact release timestamps. A paired UTC rendering of the same end-of-day sentinel is also treated as a placeholder.
-- Every row keeps its original source date. The derived `analysis_date_source` is corrected only if timestamp fields agree on one instant or an exact verified reference row matches.
-- A unique verified calendar reference can replace an incorrect date and recover an exact UTC release time, matching currency + event + available Actual/Forecast/Previous values.
+- Every row keeps its original source date. The derived `analysis_date_source` is corrected only if timestamp fields agree on one instant or an exact exact reference row matches.
+- A unique exact calendar reference can replace an incorrect date and recover an exact UTC release time, matching currency + event + available Actual/Forecast/Previous values.
 - Conflicting timestamp rows without a reference stay unresolved and are excluded from M1 eligibility.
 - If `datetime_utc` and `datetime` agree while `datetime_local` is an outlier, the agreeing instant is used and the outlier is logged.
 - Date-only or midnight placeholder rows are not assigned an invented release time. To recover those rows, pass a complete exact historical calendar export.
@@ -65,7 +65,7 @@ py -3 -m research.historical_reports.discovery.prepare_analysis `
   --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
   --output-dir "artifacts\research\analysis_ready\run_002"
 
-# With a verified historical release calendar (recommended for date repair)
+# With a historical release calendar (recommended for date repair)
 py -3 -m research.historical_reports.discovery.prepare_analysis `
   --economic-data-dir "E:\work\XAU_gold\mvp_tg_bot\mvp_retail\data\economic_data" `
   --output-dir "artifacts\research\analysis_ready\run_002" `
