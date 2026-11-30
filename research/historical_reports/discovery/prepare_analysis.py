@@ -624,11 +624,11 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "policy": {
             "canonical_time": "UTC; explicit offsets converted; naive local times are not assigned zones",
             "unknown_time": "midnight and 23:59:59 placeholders are retained as date-only, not assigned exact release instants",
-            "date_handling": "derived source-calendar dates are corrected only from corroborating timestamp fields or an exact matched calendar reference; original source dates are retained",
+            "date_handling": "source UTC timestamps take priority; date-only midnight/end-of-day/timezone-unknown timestamp dates are retained for daily studies but never promoted to exact times; original source fields remain preserved",
             "unresolved_dates": "date conflicts without enough evidence remain unresolved and are excluded from intraday eligibility",
-            "reference_matching": "exact currency + event + available Actual/Forecast/Previous values; ambiguous matches are rejected",
+            "reference_matching": "calendar references require currency + event + at least one reported value + a source date/timestamp anchor within one calendar day; exact source timestamps take priority; ambiguous or distant matches are rejected",
             "value_handling": "raw values retained; scalar numbers normalized; multi-values split positionally; categorical values retained",
-            "series_routing": "event-name frequency takes precedence over filename frequency when explicitly present",
+            "series_routing": "measurement frequency from explicit event notation takes precedence over filename suffix; publication cadence is parsed separately from Detail and never used as M/M or Y/Y measurement frequency",
             "deduplication": "no events are deleted or deduplicated",
         },
     }
