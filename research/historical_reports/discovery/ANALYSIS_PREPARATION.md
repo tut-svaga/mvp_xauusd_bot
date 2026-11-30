@@ -11,7 +11,7 @@ py -3 -m research.historical_reports.discovery.prepare_analysis `
   --date-reference "data\historical_calendar_reference.csv"
 ```
 
-Use a new output folder for each run. The command refuses to overwrite a non-empty output folder unless `--overwrite` is explicitly supplied.
+Use a new output folder for each run. The command refuses to overwrite a non-empty output folder unless `--overwrite` is explicitly supplied. When `data/forex_factory_cache.csv` exists next to `economic_data`, it is loaded automatically as an exact date reference. Use `--date-reference` to provide a different reference file.
 
 ## Main outputs
 
@@ -92,6 +92,7 @@ The command exits with code `0` on success and `1` on handled input/output error
 The `--date-reference` file can be either:
 
 1. A Trading Economics calendar export containing `Date`, `Currency`, `Event`, `DateSpan`, and `SourceURL`. Only `DateSpan=0` rows are accepted; Trading Economics defines `Date` as UTC and `DateSpan=0` as known date and time. Estimated `DateSpan=1` rows are ignored. `Actual`, `Forecast`, and `Previous` are used to disambiguate repeated events.
-2. A curated CSV with `Currency`, `Event`, `release_datetime_utc`, `Verified=YES`, and `Source` or `SourceURL`.
+2. A Forex Factory full export with `DateTime`, `Currency`, `Impact`, `Event`, `Actual`, `Forecast`, `Previous`, and `Detail`; DateTime must have an explicit offset, and 23:59:59 sentinels are ignored.
+3. A curated CSV with `Currency`, `Event`, `release_datetime_utc`, `Verified=YES`, and `Source` or `SourceURL`.
 
-The resolver rejects ambiguous multi-date matches. It does not infer an exact release time from a date-only calendar entry or from an unverified estimated date. The reference file is read-only.
+The resolver rejects ambiguous multi-date matches. It does not infer an exact release time from a date-only calendar entry or from an unverified estimated date. For timestamps near midnight, both the reference's calendar date and UTC date are retained separately. The reference file is read-only.
