@@ -64,16 +64,19 @@ def expected_release_slot(event: str, currency: str) -> tuple[time, ZoneInfo] | 
 
     name = (event or "").casefold()
     if currency == "USD":
-        if "jolts" in name or "ism" in name or "pmi" in name or "business confidence" in name:
-            slot = "10:00"
-        elif "chicago pmi" in name:
+        if "chicago pmi" in name:
             slot = "09:45"
+        elif "jolts" in name or "ism" in name or "pmi" in name or "business confidence" in name:
+            slot = "10:00"
         elif "industrial production" in name:
             slot = "09:15"
     elif currency == "EUR" and ("pmi" in name or "ifo" in name):
         slot = "10:00"
+    elif currency == "GBP" and "pmi" in name:
+        slot = "09:30"
 
-    return parse_time(slot), _zone(zone_name)
+    release_time = parse_time(slot)
+    return (release_time, _zone(zone_name)) if release_time else None
 
 
 def _is_midnight(value: datetime) -> bool:
@@ -93,24 +96,54 @@ def normalize_row_datetime(
     raw_date = get_value(row, "date")
     raw_time = get_value(row, "time")
 
-    selected = parse_datetime(raw_utc)
-    selected_is_utc = selected is not None
-    if selected_is_utc and selected.tzinfo is None:
-        selected = selected.replace(tzinfo=timezone.utc)
+    selected = None
+    selected_source = ""
+    utc_candidate = parse_datetime(raw_utc)
+    if utc_candidate is not None and not _is_midnight(utc_candidate):
+        selected = utc_candidate
+        selected_source = "datetime_utc"
+
+    primary_candidate = parse_datetime(raw_datetime)
+    local_candidate = parse_datetime(raw_local)
+
     if selected is None:
-        selected = parse_datetime(raw_datetime) or parse_datetime(raw_local)
+        if primary_candidate is not None and not _is_midnight(primary_candidate):
+            selected = primary_candidate
+            selected_source = "DateTime"
+        elif local_candidate is not None and not _is_midnight(local_candidate):
+            selected = local_candidate
+            selected_source = "datetime_local"
+        elif primary_candidate is not None:
+            selected = primary_candidate
+            selected_source = "DateTime"
+        elif local_candidate is not None:
+            selected = local_candidate
+            selected_source = "datetime_local"
 
     base_date = selected.date() if selected else parse_date(raw_date)
-    date_status = "source_datetime" if selected else (
-        "recovered_from_date_column" if base_date else "unresolved"
-    )
+    if selected_source == "datetime_local":
+        date_status = "recovered_from_datetime_local"
+    elif selected_source:
+        date_status = "source_datetime"
+    elif base_date:
+        date_status = "recovered_from_date_column"
+    else:
+        date_status = "unresolved"
 
     normalized = None
     if selected is not None and not _is_midnight(selected):
-        if selected.tzinfo is None:
+        assumed_timezone = selected.tzinfo is None
+        if selected_source == "datetime_utc" and assumed_timezone:
+            selected = selected.replace(tzinfo=timezone.utc)
+        elif assumed_timezone:
             selected = selected.replace(tzinfo=target_zone)
         normalized = selected.astimezone(target_zone)
-        time_status = "source_datetime_utc" if selected_is_utc else "source_datetime"
+        if selected_source == "datetime_utc":
+            time_status = "source_datetime_utc"
+        elif assumed_timezone:
+            time_status = "source_datetime_assumed_target_timezone"
+        else:
+            time_status = "source_datetime"
     else:
         time_status = "unresolved"
 
