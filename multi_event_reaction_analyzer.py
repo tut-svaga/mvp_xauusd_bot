@@ -60,6 +60,7 @@ EXCLUDED_FILENAMES = {
     "event_catalog.csv", "skipped_events.csv", "event_reactions.csv",
     "group_stats.csv", "run_summary.csv", "run_summary.json", "forex_factory_cache.csv",
     "reports_review.csv", "reports_daily_only.csv", "excluded_summary.csv",
+    "derived_event_candles.csv", "group_stats_source_time.csv", "group_stats_estimated_time.csv",
 }
 
 

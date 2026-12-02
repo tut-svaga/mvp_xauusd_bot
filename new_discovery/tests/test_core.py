@@ -45,6 +45,35 @@ class DateTimeTests(unittest.TestCase):
         result = normalize_row_datetime(row, "Unknown numeric indicator", "ALL", "Europe/Chisinau")
         self.assertEqual(result["time_status"], "unresolved_no_standard_slot")
 
+
+    def test_processor_routes_all_day_rows_to_daily_only_file(self):
+        import csv
+        import tempfile
+        from pathlib import Path
+        from new_discovery.processor import prepare_reports
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "input"
+            source = root / "employment" / "unemployment_claims.csv"
+            output = Path(tmp) / "output"
+            source.parent.mkdir(parents=True)
+            with source.open("w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["DateTime", "Currency", "Impact", "Event", "Actual", "Forecast", "Previous"])
+                writer.writerow(["2007-01-30T23:59:59+03:30", "USD", "High", "Unemployment Claims", "329K", "318K", "317K"])
+                writer.writerow(["2007-01-31T00:00:00+03:30", "USD", "High", "Unemployment Claims", "330K", "319K", "329K"])
+
+            summary = prepare_reports(root, output, "Europe/Chisinau")
+            self.assertEqual(summary["daily_only_rows"], 1)
+            self.assertEqual(summary["ready_rows"], 1)
+            self.assertEqual(summary["estimated_time_rows"], 1)
+
+            with (output / "reports_daily_only.csv").open(encoding="utf-8-sig", newline="") as handle:
+                daily_rows = list(csv.DictReader(handle))
+            self.assertEqual(daily_rows[0]["date"], "2007-01-30")
+            self.assertEqual(daily_rows[0]["Actual"], "329K")
+            self.assertEqual(daily_rows[0]["datetime_utc"], "")
+
     def test_non_midnight_offset_timestamp_is_converted(self):
         row = {"DateTime": "2007-01-05T17:00:00+03:30"}
         result = normalize_row_datetime(row, "Non-Farm Employment Change", "USD", "Europe/Chisinau")
