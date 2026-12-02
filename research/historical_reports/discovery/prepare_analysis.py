@@ -41,7 +41,7 @@ _QUANTITATIVE_EVENT_RE = re.compile(
     r"business confidence|business climate|manufacturing|services index|"
     r"capacity utilization|credit|money supply|exports|imports|orders|"
     r"price index|wage|earnings|job openings|labor cost|labour cost|"
-    r"bond auction|bond yield|crude oil|natural gas|production index|sales index)\b",
+    r"bond auction|bond yield|crude oil|natural gas|production index|sales index|construction index)\b",
     re.IGNORECASE,
 )
 
@@ -81,10 +81,12 @@ def determine_preparation_status(
     correction = str(time_info.get("date_correction_status", ""))
     conflict = str(time_info.get("timestamp_conflict_class", ""))
     date_check = str(time_info.get("date_check_status", ""))
-    if conflict == "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE" or date_check.endswith("REVIEW") or correction.startswith("UNRESOLVED_"):
-        return "REVIEW_REQUIRED", "TIMESTAMP_OR_DATE_CONFLICT"
+    # A timestamp conflict invalidates intraday timing, not a supported source
+    # calendar date. Keep the row for daily study when that date is available.
     if not time_info.get("analysis_date_source"):
         return "REVIEW_REQUIRED", "RELEASE_DATE_UNAVAILABLE"
+    if conflict == "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE" or date_check.endswith("REVIEW") or correction.startswith("UNRESOLVED_"):
+        return "DAILY_READY", "VALID_DATE_WITH_TIME_OR_DATE_CONFLICT"
     if parsed_actual.get("kind") not in {"NUMERIC", "MULTI_NUMERIC"}:
         return "PARTIAL_DATA", "ACTUAL_MISSING_OR_NON_NUMERIC"
     if time_info.get("analysis_timestamp_utc") and time_info.get("timestamp_status") in {"KNOWN_UTC", "UTC_IMPLICIT"}:
