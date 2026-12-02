@@ -5,6 +5,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -19,6 +20,76 @@ from .analysis_time import load_date_reference, resolve_analysis_time
 from .analysis_values import (
     VALUE_FIELDS, _append_components, _component_differences, _numeric_difference, parse_value,
 )
+
+
+import re
+
+# Keep the first pass intentionally conservative: obvious non-quantitative
+# calendar/news events are excluded; uncertain labels go to review.
+_NON_QUANTITATIVE_EVENT_RE = re.compile(
+    r"\\b(?:speaks?|speech|testifies|testimony|press conference|conference call|"
+    r"meeting|minutes|statement|remarks|address|hearing|summit|election|holiday|"
+    r"bank holiday|public holiday|parliament|cabinet|vote|voting)\\b",
+    re.IGNORECASE,
+)
+_QUANTITATIVE_EVENT_RE = re.compile(
+    r"\\b(?:CPI|PCE|PPI|GDP|PMI|ISM|NFP|non[- ]farm|employment|payroll|"
+    r"unemployment|jobless claims|claims|retail sales|personal income|personal spending|"
+    r"trade balance|current account|industrial production|productivity|interest rate|"
+    r"rate decision|policy rate|bank rate|inflation|inventories|housing starts|"
+    r"building permits|home sales|consumer confidence|consumer sentiment|"
+    r"business confidence|business climate|manufacturing|services index|"
+    r"capacity utilization|credit|money supply|exports|imports|orders|"
+    r"price index|wage|earnings|job openings|labor cost|labour cost|"
+    r"bond auction|bond yield|crude oil|natural gas|production index|sales index)\\b",
+    re.IGNORECASE,
+)
+
+
+def classify_report(
+    event_name: str,
+    parsed_values: dict[str, dict[str, Any]],
+    event_class: str,
+) -> tuple[str, str]:
+    """Classify a row as a quantitative report, excluded context, or review."""
+    name = (event_name or "").strip()
+    if event_class == "CALENDAR_CONTEXT":
+        return "EXCLUDED", "CALENDAR_CONTEXT"
+    if _NON_QUANTITATIVE_EVENT_RE.search(name):
+        return "EXCLUDED", "NON_QUANTITATIVE_EVENT_NAME"
+    if _QUANTITATIVE_EVENT_RE.search(name):
+        return "QUANTITATIVE_REPORT", "QUANTITATIVE_INDICATOR_NAME"
+    if any(value.get("kind") in {"NUMERIC", "MULTI_NUMERIC"} for value in parsed_values.values()):
+        return "REVIEW_REQUIRED", "NUMERIC_VALUES_WITH_UNCLEAR_EVENT"
+    return "REVIEW_REQUIRED", "UNRECOGNIZED_EVENT_OR_NO_NUMERIC_VALUES"
+
+
+def determine_preparation_status(
+    report_classification: str,
+    event_name: str,
+    identity: dict[str, str],
+    time_info: dict[str, Any],
+    parsed_actual: dict[str, Any],
+) -> tuple[str, str]:
+    """Assign a conservative row-level status for the first analysis pass."""
+    if report_classification == "EXCLUDED":
+        return "EXCLUDED", "NON_QUANTITATIVE_EVENT"
+    if report_classification != "QUANTITATIVE_REPORT":
+        return "REVIEW_REQUIRED", "EVENT_CLASSIFICATION_UNCERTAIN"
+    if not event_name or identity.get("event_resolution") == "HEADER_CONFLICT_UNRESOLVED":
+        return "REVIEW_REQUIRED", "EVENT_IDENTITY_UNRESOLVED"
+    correction = str(time_info.get("date_correction_status", ""))
+    conflict = str(time_info.get("timestamp_conflict_class", ""))
+    date_check = str(time_info.get("date_check_status", ""))
+    if conflict == "UNRESOLVED_TIMESTAMP_FIELDS_DISAGREE" or date_check.endswith("REVIEW") or correction.startswith("UNRESOLVED_"):
+        return "REVIEW_REQUIRED", "TIMESTAMP_OR_DATE_CONFLICT"
+    if not time_info.get("analysis_date_source"):
+        return "REVIEW_REQUIRED", "RELEASE_DATE_UNAVAILABLE"
+    if parsed_actual.get("kind") not in {"NUMERIC", "MULTI_NUMERIC"}:
+        return "PARTIAL_DATA", "ACTUAL_MISSING_OR_NON_NUMERIC"
+    if time_info.get("analysis_timestamp_utc") and time_info.get("timestamp_status") in {"KNOWN_UTC", "UTC_IMPLICIT"}:
+        return "M1_READY", "NUMERIC_ACTUAL_AND_EXACT_UTC"
+    return "DAILY_READY", "VALID_DATE_WITHOUT_CONFIRMED_RELEASE_TIME"
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]], fields: list[str] | None = None) -> None:
@@ -175,6 +246,19 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
                     and not str(time_info.get("date_correction_status", "")).startswith("UNRESOLVED_")
                 ) else "NO",
             }
+            report_classification, classification_reason = classify_report(
+                event_name, parsed_values, event_class,
+            )
+            preparation_status, preparation_reason = determine_preparation_status(
+                report_classification, event_name, identity, time_info, parsed_values["actual"],
+            )
+            row.update({
+                "report_classification": report_classification,
+                "classification_reason": classification_reason,
+                "preparation_status": preparation_status,
+                "preparation_reason": preparation_reason,
+                "analysis_eligible": "YES" if preparation_status in {"M1_READY", "DAILY_READY", "PARTIAL_DATA"} else "NO",
+            })
             analysis_rows.append(row)
 
             counts = report_counts[relative]
@@ -206,7 +290,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
             counts["numeric_surprise"] += bool(surprise)
             counts["composite_values"] += any(parsed_values[field]["kind"] == "MULTI_NUMERIC" for field in VALUE_FIELDS)
 
-            if event_class == "ECONOMIC_EVENT":
+            if report_classification == "QUANTITATIVE_REPORT":
                 sc = series_counts[series_key]
                 sc["rows"] += 1
                 sc[f"timestamp:{time_info['timestamp_status']}"] += 1
@@ -489,7 +573,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
     by_release_minute: dict[str, list[dict[str, Any]]] = defaultdict(list)
     duplicate_groups: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for row in analysis_rows:
-        if row["event_class"] != "ECONOMIC_EVENT" or row["is_intraday_usable"] != "YES":
+        if row.get("report_classification") != "QUANTITATIVE_REPORT" or row.get("preparation_status") != "M1_READY":
             continue
         instant = datetime.fromisoformat(row["analysis_timestamp_utc"])
         minute_key = instant.replace(second=0, microsecond=0).isoformat(timespec="seconds")
@@ -568,8 +652,17 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         row["series_key"], row["analysis_timestamp_utc"] or "9999", row["analysis_date_source"] or "9999",
         row["source_file"], int(row["source_row"]),
     ))
+    analysis_output_rows = [
+        row for row in analysis_rows
+        if row.get("preparation_status") in {"M1_READY", "DAILY_READY", "PARTIAL_DATA"}
+    ]
+    excluded_rows = [row for row in analysis_rows if row.get("preparation_status") == "EXCLUDED"]
+    review_rows = [row for row in analysis_rows if row.get("preparation_status") == "REVIEW_REQUIRED"]
+
     target.mkdir(parents=True, exist_ok=True)
-    _write_csv(target / "analysis_events.csv", analysis_rows)
+    _write_csv(target / "analysis_events.csv", analysis_output_rows)
+    _write_csv(target / "excluded_events.csv", excluded_rows)
+    _write_csv(target / "review_required.csv", review_rows)
     _write_csv(target / "report_readiness.csv", report_readiness)
     _write_csv(target / "series_registry.csv", series_registry)
     _write_csv(target / "value_schema.csv", value_schema_rows)
@@ -592,20 +685,26 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source_dir": str(source_root), "output_dir": str(target),
         "source_files_discovered": len(paths), "source_rows_read": total_rows,
-        "analysis_event_rows_written": len(analysis_rows),
-        "rows_preserved": len(analysis_rows) == total_rows,
+        "analysis_event_rows_written": len(analysis_output_rows),
+        "excluded_event_rows_written": len(excluded_rows),
+        "review_required_rows_written": len(review_rows),
+        "rows_preserved_in_classification": len(analysis_rows) == total_rows,
+        "rows_accounted_for": len(analysis_output_rows) + len(excluded_rows) + len(review_rows),
+        "rows_accounted_for_matches_source": len(analysis_output_rows) + len(excluded_rows) + len(review_rows) == total_rows,
         "series_count": len(series_registry), "report_count": len(report_readiness),
         "value_schema_rows": len(value_schema_rows),
         "co_release_group_count": len(release_group_rows),
         "cross_file_duplicate_candidate_groups": len(duplicate_candidate_rows),
         "currency_status_counts": dict(sorted(Counter(row["currency_status"] for row in analysis_rows).items())),
         "event_class_counts": dict(sorted(Counter(row["event_class"] for row in analysis_rows).items())),
+        "report_classification_counts": dict(sorted(Counter(row["report_classification"] for row in analysis_rows).items())),
+        "preparation_status_counts": dict(sorted(Counter(row["preparation_status"] for row in analysis_rows).items())),
         "frequency_status_counts": dict(sorted(Counter(row["series_frequency_status"] for row in analysis_rows).items())),
         "release_cadence_counts": dict(sorted(Counter(row["release_cadence"] for row in analysis_rows).items())),
         "release_cadence_status_counts": dict(sorted(Counter(row["release_cadence_status"] for row in analysis_rows).items())),
         "timestamp_status_counts": dict(sorted(Counter(row["timestamp_status"] for row in analysis_rows).items())),
-        "intraday_usable_rows": sum(row["is_intraday_usable"] == "YES" for row in analysis_rows),
-        "daily_usable_rows": sum(row["is_daily_usable"] == "YES" for row in analysis_rows),
+        "intraday_usable_rows": sum(row["preparation_status"] == "M1_READY" for row in analysis_output_rows),
+        "daily_usable_rows": sum(row["preparation_status"] == "DAILY_READY" for row in analysis_output_rows),
         "numeric_surprise_rows": sum(bool(row["surprise_numeric"]) for row in analysis_rows),
         "composite_value_rows": sum(any(row[f"{field}_type"] == "MULTI_NUMERIC" for field in VALUE_FIELDS) for row in analysis_rows),
         "date_repair_log_rows": len(date_repairs), "report_reassignment_rows": len(reassignments),
@@ -637,7 +736,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
 
 This is a derived dataset. The original source CSV files are read-only and are never modified.
 
-- `analysis_events.csv`: one row per source record. Original headers and values are preserved as JSON; normalized event identity, UTC/date-only fields, measurement frequency, publication cadence, value types, comparisons, and co-release annotations are added.
+- `analysis_events.csv`: quantitative reports accepted for analysis (`M1_READY`, `DAILY_READY`, `PARTIAL_DATA`); original headers and values are preserved with normalized fields and provenance.\n- `excluded_events.csv`: non-quantitative events with exclusion reasons.\n- `review_required.csv`: ambiguous rows withheld from analysis until reviewed.
 - `report_readiness.csv`: readiness and supported analysis capabilities for every source report.
 - `series_registry.csv`: canonical series keys based on currency + event + measurement frequency; publication cadence is recorded separately.
 - `release_groups.csv`: distinct economic series sharing a UTC release minute; calendar context is excluded.
@@ -652,7 +751,7 @@ This is a derived dataset. The original source CSV files are read-only and are n
 - `preparation_issues.csv`: unresolved or review-worthy rows.
 - `preparation_summary.json`: row counts, readiness totals, policies, and output provenance.
 
-All source rows are retained. Duplicate candidates are flagged for review, never removed automatically.
+Every source row is accounted for as analysis, excluded, or review-required. Duplicate candidates are flagged for review, never removed automatically.
 """
     (target / "README.md").write_text(readme, encoding="utf-8")
     return summary
