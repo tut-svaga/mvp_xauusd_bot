@@ -23,8 +23,22 @@ class DateTimeTests(unittest.TestCase):
         row = {"DateTime": "2007-01-05T00:00:00+03:30", "Actual": "167K"}
         result = normalize_row_datetime(row, "Non-Farm Employment Change", "USD", "Europe/Chisinau")
         self.assertEqual(result["time_status"], "estimated_standard_release_time")
-        self.assertTrue(result["datetime_local"])
-        self.assertTrue(result["date"])
+        self.assertEqual(result["datetime_local"], "2007-01-05T15:30:00+02:00")
+        self.assertTrue(result["datetime_utc"])
+
+    def test_end_of_day_sentinel_is_daily_only(self):
+        row = {"DateTime": "2007-01-30T23:59:59+03:30", "Actual": "-0.2%"}
+        result = normalize_row_datetime(row, "German Prelim CPI m/m", "EUR", "Europe/Chisinau")
+        self.assertEqual(result["date"], "2007-01-30")
+        self.assertEqual(result["time_status"], "all_day_sentinel")
+        self.assertEqual(result["datetime_local"], "")
+        self.assertEqual(result["datetime_utc"], "")
+
+    def test_local_midnight_created_by_timezone_conversion_is_not_a_sentinel(self):
+        row = {"DateTime": "2018-11-23T01:30:00+03:30"}
+        result = normalize_row_datetime(row, "Flash Manufacturing PMI", "AUD", "Europe/Chisinau")
+        self.assertEqual(result["time_status"], "source_datetime")
+        self.assertEqual(result["datetime_local"], "2018-11-23T00:00:00+02:00")
 
     def test_no_date_cannot_be_recovered_from_time_rule(self):
         row = {"DateTime": "", "date": "", "time": ""}
