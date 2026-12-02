@@ -94,7 +94,6 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
 
     ready_by_currency = Counter(row["Currency"] for row in ready)
     review_by_currency = Counter(row["Currency"] for row in review)
-    all_selected = ready + review
     summary = {
         "input_directory": str(input_dir),
         "output_directory": str(output_dir),
@@ -110,12 +109,7 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
         "source_time_rows": (
             time_statuses["source_datetime"]
             + time_statuses["source_datetime_utc"]
-            + time_statuses["source_datetime_assumed_target_timezone"]
             + time_statuses["source_date_and_time_columns"]
-        ),
-        "recovered_date_rows": sum(
-            row["date_status"] in {"recovered_from_datetime_local", "recovered_from_date_column"}
-            for row in all_selected
         ),
         "currencies": {
             currency: {
