@@ -364,3 +364,66 @@ class EndToEndTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AnalysisOutputFilteringTests(unittest.TestCase):
+    def _write_source(self, root: Path, rows: list[list[str]]) -> Path:
+        source_dir = root / "inflation"
+        source_dir.mkdir(parents=True, exist_ok=True)
+        source = source_dir / "core_pce_price_index_m_m.csv"
+        with source.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["Event", "datetime_utc", "currency", "actual", "forecast", "previous"])
+            writer.writerows(rows)
+        return source
+
+    def test_quantitative_report_goes_to_analysis_and_speech_to_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "economic_data"
+            output = Path(tmp) / "analysis_ready"
+            self._write_source(root, [
+                ["Core PCE Price Index m/m", "2025-01-30T13:30:00+00:00", "USD", "0.3%", "0.2%", "0.2%"],
+                ["Fed Chair Speaks", "2025-01-30T15:00:00+00:00", "USD", "", "", ""],
+            ])
+            summary = prepare_analysis_data(root, output)
+            with (output / "analysis_events.csv").open(encoding="utf-8-sig", newline="") as handle:
+                accepted = list(csv.DictReader(handle))
+            with (output / "excluded_events.csv").open(encoding="utf-8-sig", newline="") as handle:
+                excluded = list(csv.DictReader(handle))
+            self.assertEqual(len(accepted), 1)
+            self.assertEqual(accepted[0]["preparation_status"], "M1_READY")
+            self.assertEqual(len(excluded), 1)
+            self.assertEqual(excluded[0]["preparation_reason"], "NON_QUANTITATIVE_EVENT")
+            self.assertTrue(summary["rows_accounted_for_matches_source"])
+
+    def test_quantitative_report_without_exact_time_is_daily_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "economic_data"
+            output = Path(tmp) / "analysis_ready"
+            source_dir = root / "inflation"
+            source_dir.mkdir(parents=True)
+            (source_dir / "core_pce_price_index_m_m.csv").write_text(
+                "Event,date,currency,actual,forecast,previous\\n"
+                "Core PCE Price Index m/m,2025-01-30,USD,0.3%,0.2%,0.2%\\n",
+                encoding="utf-8",
+            )
+            summary = prepare_analysis_data(root, output)
+            with (output / "analysis_events.csv").open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(rows[0]["preparation_status"], "DAILY_READY")
+            self.assertEqual(summary["daily_usable_rows"], 1)
+            self.assertEqual(summary["intraday_usable_rows"], 0)
+
+    def test_unknown_numeric_event_goes_to_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "economic_data"
+            output = Path(tmp) / "analysis_ready"
+            self._write_source(root, [
+                ["Unrecognized Economic Item", "2025-01-30T13:30:00+00:00", "USD", "12.5", "10", "9"],
+            ])
+            summary = prepare_analysis_data(root, output)
+            with (output / "review_required.csv").open(encoding="utf-8-sig", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["preparation_reason"], "EVENT_CLASSIFICATION_UNCERTAIN")
+            self.assertTrue(summary["rows_accounted_for_matches_source"])
