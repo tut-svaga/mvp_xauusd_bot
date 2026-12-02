@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import unittest
+
+from new_discovery.classifier import classify_event, has_measurable_value
+from new_discovery.datetime_utils import normalize_row_datetime
+
+
+class ClassifierTests(unittest.TestCase):
+    def test_accepts_quantitative_report(self):
+        self.assertEqual(classify_event("Non-Farm Employment Change"), "employment")
+
+    def test_rejects_speech_even_if_keyword_matches(self):
+        self.assertIsNone(classify_event("Fed Chair Speaks about CPI"))
+
+    def test_requires_numeric_value(self):
+        self.assertTrue(has_measurable_value({"Actual": "167K", "Forecast": "", "Previous": ""}))
+        self.assertFalse(has_measurable_value({"Actual": "All Day", "Forecast": "-", "Previous": ""}))
+
+
+class DateTimeTests(unittest.TestCase):
+    def test_midnight_placeholder_gets_standard_release_time(self):
+        row = {"DateTime": "2007-01-05T00:00:00+03:30", "Actual": "167K"}
+        result = normalize_row_datetime(row, "Non-Farm Employment Change", "USD", "Europe/Chisinau")
+        self.assertEqual(result["time_status"], "estimated_standard_release_time")
+        self.assertTrue(result["datetime_local"])
+        self.assertTrue(result["date"])
+
+    def test_no_date_cannot_be_recovered_from_time_rule(self):
+        row = {"DateTime": "", "date": "", "time": ""}
+        result = normalize_row_datetime(row, "Unknown numeric indicator", "ALL", "Europe/Chisinau")
+        self.assertEqual(result["time_status"], "unresolved_no_standard_slot")
+
+    def test_non_midnight_offset_timestamp_is_converted(self):
+        row = {"DateTime": "2007-01-05T17:00:00+03:30"}
+        result = normalize_row_datetime(row, "Non-Farm Employment Change", "USD", "Europe/Chisinau")
+        self.assertEqual(result["time_status"], "source_datetime")
+        self.assertTrue(result["datetime_utc"])
+
+
+if __name__ == "__main__":
+    unittest.main()
