@@ -27,13 +27,13 @@ import re
 # Keep the first pass intentionally conservative: obvious non-quantitative
 # calendar/news events are excluded; uncertain labels go to review.
 _NON_QUANTITATIVE_EVENT_RE = re.compile(
-    r"\\b(?:speaks?|speech|testifies|testimony|press conference|conference call|"
+    r"\b(?:speaks?|speech|testifies|testimony|press conference|conference call|"
     r"meeting|minutes|statement|remarks|address|hearing|summit|election|holiday|"
-    r"bank holiday|public holiday|parliament|cabinet|vote|voting)\\b",
+    r"bank holiday|public holiday|parliament|cabinet|vote|voting)\b",
     re.IGNORECASE,
 )
 _QUANTITATIVE_EVENT_RE = re.compile(
-    r"\\b(?:CPI|PCE|PPI|GDP|PMI|ISM|NFP|non[- ]farm|employment|payroll|"
+    r"\b(?:CPI|PCE|PPI|GDP|PMI|ISM|NFP|non[- ]farm|employment|payroll|"
     r"unemployment|jobless claims|claims|retail sales|personal income|personal spending|"
     r"trade balance|current account|industrial production|productivity|interest rate|"
     r"rate decision|policy rate|bank rate|inflation|inventories|housing starts|"
@@ -41,7 +41,7 @@ _QUANTITATIVE_EVENT_RE = re.compile(
     r"business confidence|business climate|manufacturing|services index|"
     r"capacity utilization|credit|money supply|exports|imports|orders|"
     r"price index|wage|earnings|job openings|labor cost|labour cost|"
-    r"bond auction|bond yield|crude oil|natural gas|production index|sales index)\\b",
+    r"bond auction|bond yield|crude oil|natural gas|production index|sales index)\b",
     re.IGNORECASE,
 )
 
