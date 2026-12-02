@@ -688,7 +688,7 @@ def prepare_analysis_data(economic_data_dir: Path, output_dir: Path, *, overwrit
         "analysis_event_rows_written": len(analysis_output_rows),
         "excluded_event_rows_written": len(excluded_rows),
         "review_required_rows_written": len(review_rows),
-        "rows_preserved_in_classification": len(analysis_rows) == total_rows,
+        "rows_preserved": len(analysis_rows) == total_rows,\n        "rows_preserved_in_classification": len(analysis_rows) == total_rows,
         "rows_accounted_for": len(analysis_output_rows) + len(excluded_rows) + len(review_rows),
         "rows_accounted_for_matches_source": len(analysis_output_rows) + len(excluded_rows) + len(review_rows) == total_rows,
         "series_count": len(series_registry), "report_count": len(report_readiness),
