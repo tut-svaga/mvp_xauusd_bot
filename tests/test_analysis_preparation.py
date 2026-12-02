@@ -403,8 +403,8 @@ class AnalysisOutputFilteringTests(unittest.TestCase):
             source_dir = root / "inflation"
             source_dir.mkdir(parents=True)
             (source_dir / "core_pce_price_index_m_m.csv").write_text(
-                "Event,date,currency,actual,forecast,previous\\n"
-                "Core PCE Price Index m/m,2025-01-30,USD,0.3%,0.2%,0.2%\\n",
+                "Event,date,currency,actual,forecast,previous\n"
+                "Core PCE Price Index m/m,2025-01-30,USD,0.3%,0.2%,0.2%\n",
                 encoding="utf-8",
             )
             summary = prepare_analysis_data(root, output)
