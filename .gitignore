@@ -26,7 +26,6 @@ Thumbs.db
 # Generated research outputs (keep source data and code tracked)
 output/
 output_*/
-artifacts/
 reports/
 *.zip
 *.log
