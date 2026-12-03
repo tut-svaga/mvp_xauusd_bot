@@ -5,7 +5,7 @@ Stage E расширяет методику Stage D (восемь USD-отчёт
 ## Что делает Stage E
 
 1. Использует готовый analysis/event_reactions.csv от multi_event_reaction_analyzer.py. Повторно BID/ASK-котировки не загружаются.
-2. Обучается только на исходном времени публикации. estimated_standard_release_time исключается.
+2. Обучается только на timestamp с однозначным часовым поясом (source_datetime / source_datetime_utc). Estimated Time, naive timestamp с предположенным timezone и отдельные date/time поля с предположенным timezone исключаются.
 3. Исключает резервные копии, расположенные в backup_*.
 4. Разделяет отчёты по report_id (исходный файл + валюта). Например, EUR CPI и USD CPI — разные профили.
 5. Для каждой серии сравнивает Actual с Forecast и относит событие к below_forecast, inline или above_forecast.
@@ -106,7 +106,7 @@ py -3 stage_e_all_report_forecast.py watch --model artifacts/stage_e/stage_e_mod
 ## 6. Границы текущей версии
 
 - Stage E использует исходные временные метки и не переоценивает их.
-- Восстановленное время не смешивается с исходным.
+- Estimated Time, timestamp без timezone и date/time-поля, для которых timezone был предположен, не смешиваются с точными timestamp.
 - Обучение и прогнозы разделены по валюте и серии.
 - Основная модель работает на горизонтах 5 и 15 минут, как Stage D.
 - Stage E использует взвешенную смесь вероятностей и корреляционную поправку. Совместная ridge-softmax модель из восьмиотчётного Stage D не переносится на сотни разреженных серий: для неё нужна отдельная проверка покрытия комбинаций релизов.
