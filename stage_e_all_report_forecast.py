@@ -6,7 +6,7 @@ Builds from multi_event_reaction_analyzer.py/event_reactions.csv. The old
 Stage C/Stage D eight-report implementation is left unchanged.
 
 Default policy:
-- train only on source-time events; estimated release times are excluded;
+- train only on source-time events with an unambiguous timezone; estimated release times and naive timestamps with an assumed timezone are excluded;
 - identify a series by report_id (source file + currency);
 - compare Actual with Forecast within that series;
 - predict UP/DOWN/FLAT at +5m and +15m;
@@ -53,7 +53,6 @@ MIN_OOS_FOR_WEIGHT = 8
 SOURCE_TIME_STATUSES = {
     "source_datetime",
     "source_datetime_utc",
-    "source_datetime_assumed_target_timezone",
     "source_date_and_time_columns",
 }
 VALUE_RE = re.compile(
@@ -186,6 +185,9 @@ def load_training_data(event_reactions_path: Path) -> tuple[pd.DataFrame, dict[s
     raw = raw.loc[~backup_mask].copy()
 
     quality = raw["time_quality"].map(lambda x: clean(x).casefold())
+    audit["assumed_timezone_rows_excluded"] = int(
+        quality.eq("source_datetime_assumed_target_timezone").sum()
+    )
     source_mask = quality.isin(SOURCE_TIME_STATUSES)
     audit["non_source_time_rows_excluded"] = int((~source_mask).sum())
     raw = raw.loc[source_mask].copy()
