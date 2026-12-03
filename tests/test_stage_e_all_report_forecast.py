@@ -104,8 +104,8 @@ class WalkForwardTests(unittest.TestCase):
                 "scheduled_datetime_utc": stamp,
                 "event_time_key": stamp.strftime("%Y-%m-%dT%H:%M:%S%z"),
                 "result_group": "above_forecast" if index % 2 else "below_forecast",
-                "direction": "up" if index % 3 else "down",
-                "change_usd": 0.1 if index % 3 else -0.1,
+                "direction_5": "up" if index % 3 else "down",
+                "change_usd_5": 0.1 if index % 3 else -0.1,
             })
         oos, stats = report_oos_backtest(pd.DataFrame(rows), 5)
         self.assertEqual(stats["status"], "ok")
