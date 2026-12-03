@@ -53,7 +53,6 @@ MIN_OOS_FOR_WEIGHT = 8
 SOURCE_TIME_STATUSES = {
     "source_datetime",
     "source_datetime_utc",
-    "source_date_and_time_columns",
 }
 VALUE_RE = re.compile(
     r"^(?P<number>[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*"
@@ -187,6 +186,9 @@ def load_training_data(event_reactions_path: Path) -> tuple[pd.DataFrame, dict[s
     quality = raw["time_quality"].map(lambda x: clean(x).casefold())
     audit["assumed_timezone_rows_excluded"] = int(
         quality.eq("source_datetime_assumed_target_timezone").sum()
+    )
+    audit["date_time_column_timezone_assumed_rows_excluded"] = int(
+        quality.eq("source_date_and_time_columns").sum()
     )
     source_mask = quality.isin(SOURCE_TIME_STATUSES)
     audit["non_source_time_rows_excluded"] = int((~source_mask).sum())
