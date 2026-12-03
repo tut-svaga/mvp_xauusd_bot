@@ -24,7 +24,7 @@ class ScalarParsingTests(unittest.TestCase):
         self.assertEqual(parse_scalar("0.3%"), (0.3, "PERCENT"))
         self.assertEqual(parse_scalar("1.2M"), (1_200_000.0, "NUMBER"))
         self.assertEqual(parse_scalar("1,200K"), (1_200_000.0, "NUMBER"))
-        self.assertEqual(parse_scalar("(0.4%)"), (-0.4, "%"))
+        self.assertEqual(parse_scalar("(0.4%)"), (-0.4, "PERCENT"))
         self.assertEqual(parse_scalar("0.3 | 0.4"), (None, ""))
 
     def test_actual_forecast_units_must_match(self):
