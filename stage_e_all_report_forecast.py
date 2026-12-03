@@ -171,7 +171,10 @@ def load_training_data(event_reactions_path: Path) -> tuple[pd.DataFrame, dict[s
     audit["rows_in_event_reactions"] = len(raw)
     raw["source_file"] = raw["source_file"].map(lambda x: clean(x).replace("\\", "/"))
     raw["currency"] = raw["currency"].map(lambda x: clean(x).upper())
-    raw["report_id"] = raw["report_id"].map(clean) if "report_id" in raw.columns else ""
+    if "report_id" in raw.columns:
+        raw["report_id"] = raw["report_id"].map(clean)
+    else:
+        raw["report_id"] = pd.Series("", index=raw.index, dtype="object")
     missing_id = raw["report_id"].eq("")
     raw.loc[missing_id, "report_id"] = raw.loc[missing_id].apply(
         lambda row: series_id(row["source_file"], row["currency"]), axis=1
@@ -1067,6 +1070,8 @@ def watch_cache(
             processed_signature = state["processed"].get(minute)
             if processed_signature == signature:
                 continue
+            if not send and (minute, signature) in dry_reported:
+                continue
             pending = state["pending"].get(minute)
             if not pending or pending.get("signature") != signature:
                 state["pending"][minute] = {
@@ -1074,12 +1079,19 @@ def watch_cache(
                     "records": records,
                     "last_change_epoch": now,
                 }
-                continue
+                if not once:
+                    continue
+                pending = state["pending"][minute]
             stable_for = now - float(pending.get("last_change_epoch", now))
             if not once and stable_for < settle_seconds:
                 continue
 
-            prediction = predict_from_actuals(model, records)
+            try:
+                prediction = predict_from_actuals(model, records)
+            except ValueError as exc:
+                LOG.warning("No historical profile matched release group %s: %s", minute, exc)
+                state["pending"].pop(minute, None)
+                continue
             is_update = bool(processed_signature)
             message = format_telegram_message(prediction, update=is_update)
             if send:
