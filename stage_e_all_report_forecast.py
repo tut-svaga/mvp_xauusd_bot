@@ -102,8 +102,9 @@ def parse_scalar(value: Any) -> tuple[float | None, str]:
         number = -abs(number)
     if not math.isfinite(number):
         return None, ""
-    # Keep percent distinct from index/count values when comparing Actual/Forecast.
-    return number, unit
+    # Suffixes are scales, not dimensions: 1.2M and 1,200K are comparable.
+    normalized_unit = "PERCENT" if unit == "%" else "NUMBER"
+    return number, normalized_unit
 
 
 def classify_pair(actual: Any, forecast: Any, tolerance: float = 0.0) -> str | None:
