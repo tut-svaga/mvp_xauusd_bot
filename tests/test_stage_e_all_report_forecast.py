@@ -21,8 +21,9 @@ from stage_e_all_report_forecast import (
 
 class ScalarParsingTests(unittest.TestCase):
     def test_scalar_formats_and_composites(self):
-        self.assertEqual(parse_scalar("0.3%"), (0.3, "%"))
-        self.assertEqual(parse_scalar("1.2M"), (1_200_000.0, "M"))
+        self.assertEqual(parse_scalar("0.3%"), (0.3, "PERCENT"))
+        self.assertEqual(parse_scalar("1.2M"), (1_200_000.0, "NUMBER"))
+        self.assertEqual(parse_scalar("1,200K"), (1_200_000.0, "NUMBER"))
         self.assertEqual(parse_scalar("(0.4%)"), (-0.4, "%"))
         self.assertEqual(parse_scalar("0.3 | 0.4"), (None, ""))
 
