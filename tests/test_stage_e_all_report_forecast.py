@@ -10,6 +10,7 @@ import pandas as pd
 
 from stage_e_all_report_forecast import (
     build_lookup,
+    build_model,
     classify_pair,
     load_training_data,
     parse_scalar,
@@ -184,6 +185,45 @@ class LiveMatchingTests(unittest.TestCase):
         contribution = prediction["horizons"]["5"]["report_contributions"][0]
         self.assertEqual(contribution["currency"], "USD")
         self.assertEqual(contribution["group"], "above_forecast")
+
+
+class ModelBuildTests(unittest.TestCase):
+    def test_build_writes_model_weights_and_actuals_template(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            analysis = root / "analysis"
+            output = root / "stage_e"
+            analysis.mkdir()
+            rows = []
+            dates = pd.date_range("2020-01-01", periods=40, freq="MS", tz="UTC")
+            for index, stamp in enumerate(dates):
+                rows.append({
+                    "event_id": str(index),
+                    "report_id": "inflation/cpi_m_m__usd",
+                    "report": "CPI m/m",
+                    "source_file": "inflation/cpi_m_m.csv",
+                    "currency": "USD",
+                    "time_quality": "source_datetime",
+                    "scheduled_datetime_utc": stamp.isoformat(),
+                    "actual": "0.3%" if index % 2 else "0.1%",
+                    "forecast": "0.2%",
+                    "previous": "0.2%",
+                    "baseline_mid_close": "2000.0",
+                    "M1_5_cum_return_pct": "0.05" if index % 3 else "-0.05",
+                    "M1_15_cum_return_pct": "-0.03" if index % 4 else "0.03",
+                })
+            pd.DataFrame(rows).to_csv(analysis / "event_reactions.csv", index=False)
+
+            model = build_model(analysis, output)
+            self.assertEqual(len(model["reports"]), 1)
+            self.assertTrue((output / "stage_e_model.json").is_file())
+            self.assertTrue((output / "stage_e_report_weights.csv").is_file())
+            self.assertTrue((output / "stage_e_actuals_example.json").is_file())
+            template = __import__("json").loads(
+                (output / "stage_e_actuals_example.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(template[0]["currency"], "USD")
+            self.assertEqual(template[0]["event"], "CPI m/m")
 
 
 if __name__ == "__main__":
