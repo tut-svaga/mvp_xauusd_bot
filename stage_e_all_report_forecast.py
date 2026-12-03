@@ -618,6 +618,21 @@ def build_model(analysis_dir: Path, output_dir: Path) -> dict[str, Any]:
 
     model_path = output_dir / "stage_e_model.json"
     atomic_write_json(model_path, model)
+    example_input = [
+        {
+            "currency": meta["currency"],
+            "event": meta["report"],
+            "actual": "",
+            "forecast": "",
+            "previous": "",
+        }
+        for report_id, meta in model["reports"].items()
+        if any(
+            model["horizons"][str(horizon)]["reports"][report_id]["eligible_for_weight"]
+            for horizon in HORIZONS
+        )
+    ]
+    atomic_write_json(output_dir / "stage_e_actuals_example.json", example_input)
     summary = make_summary_text(model)
     (output_dir / "stage_e_summary.txt").write_text(summary + "\n", encoding="utf-8")
     LOG.info("Built Stage E model with %d currency/report series: %s", len(frames), model_path)
