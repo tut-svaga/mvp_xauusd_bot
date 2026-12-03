@@ -59,6 +59,8 @@ SCENARIOS = (
 EXCLUDED_FILENAMES = {
     "event_catalog.csv", "skipped_events.csv", "event_reactions.csv",
     "group_stats.csv", "run_summary.csv", "run_summary.json", "forex_factory_cache.csv",
+    "reports_review.csv", "reports_daily_only.csv", "excluded_summary.csv",
+    "derived_event_candles.csv", "group_stats_source_time.csv", "group_stats_estimated_time.csv",
 }
 
 
@@ -170,6 +172,7 @@ class Event:
     forecast: str = ""
     previous: str = ""
     detail: str = ""
+    time_quality: str = "source_datetime"
     actual_num: float | None = None
     forecast_num: float | None = None
     previous_num: float | None = None
@@ -228,11 +231,20 @@ def load_events(economic_root: Path, naive_timezone: str, allow_midnight: bool) 
             for row in iter_csv_rows(path):
                 counts["rows_seen"] += 1
                 event_name = cell(row, "Event", "event", "event_name") or fallback_name
+                currency = cell(row, "Currency", "currency").upper()
+                original_source_file = cell(row, "source_file")
+                if original_source_file:
+                    source_rel = Path(original_source_file.replace("\\", "/")).with_suffix("").as_posix()
+                    rid = f"{source_rel}__{currency.lower()}"
+                    relative_file = original_source_file.replace("\\", "/")
+                else:
+                    rid = report_id_for(path, economic_root)
+                    relative_file = path.relative_to(economic_root).as_posix()
+
                 scheduled, reason = parse_release_time(row, naive_timezone, allow_midnight)
                 if scheduled is None:
                     skipped.append({"report_id": rid, "source_file": str(path), "event": event_name, "reason": reason})
                     continue
-                currency = cell(row, "Currency", "currency").upper()
                 actual = cell(row, "Actual", "actual")
                 forecast = cell(row, "Forecast", "forecast")
                 previous = cell(row, "Previous", "previous")
@@ -244,7 +256,7 @@ def load_events(economic_root: Path, naive_timezone: str, allow_midnight: bool) 
                 events.append(Event(
                     report_id=rid,
                     report_name=event_name,
-                    relative_file=path.relative_to(economic_root).as_posix(),
+                    relative_file=relative_file,
                     currency=currency,
                     impact=cell(row, "Impact", "impact"),
                     scheduled_utc=scheduled,
@@ -252,6 +264,7 @@ def load_events(economic_root: Path, naive_timezone: str, allow_midnight: bool) 
                     forecast=forecast,
                     previous=previous,
                     detail=cell(row, "Detail", "detail"),
+                    time_quality=cell(row, "time_status") or "source_datetime",
                 ))
                 file_events += 1
         except (OSError, csv.Error, UnicodeError) as exc:
@@ -358,6 +371,7 @@ def metric_values(event: Event, bid_cache: DailyPriceCache, ask_cache: DailyPric
         "source_file": event.relative_file,
         "currency": event.currency,
         "impact": event.impact,
+        "time_quality": event.time_quality,
         "release_date": t0.date().isoformat(),
         "year": t0.year,
         "scheduled_datetime_utc": t0.isoformat(),
@@ -423,6 +437,7 @@ def metric_values(event: Event, bid_cache: DailyPriceCache, ask_cache: DailyPric
                 "event_id": event.event_id,
                 "report_id": event.report_id,
                 "report": event.report_name,
+                "time_quality": event.time_quality,
                 "scheduled_datetime_utc": t0.isoformat(),
                 "timeframe": timeframe,
                 "horizon_minutes": horizon,
@@ -647,7 +662,9 @@ def make_statistics(events: list[Event], reactions: list[dict[str, Any]], thresh
         "schema_version": "2.0",
         "generated_utc": datetime.now(UTC).isoformat(),
         "method": {
-            "event_history_source": "data/economic_data/**/*.csv only; Forex Factory cache files are not read by the historical analyzer",
+            "event_history_source": "Prepared new_discovery reports_ready.csv (or one CSV per report); Forex Factory cache files are not read.",
+            "report_identity": "source_file + currency, so one combined reports_ready.csv retains separate report-series identities.",
+            "time_quality": "source and estimated release timestamps are analyzed separately; all-day sentinel events are excluded from intraday analysis.",
             "surprise_levels": list(SCENARIOS),
             "size_boundaries": "report-specific q33/q67 of absolute Actual-Forecast, separately for beat and miss, using full available report history",
             "recent_primary_period": "P4_2023_2026",
@@ -821,10 +838,13 @@ def safe_report_path(out_root: Path, report_id: str) -> Path:
 def run(args: argparse.Namespace) -> dict[str, Any]:
     events, skipped, input_counts = load_events(args.economic_data, args.naive_timezone, args.allow_midnight)
     if not events:
-        raise RuntimeError("No usable events found in data/economic_data. Inspect skipped_events.csv and verify that report CSVs contain release timestamps.")
+        raise RuntimeError("No usable events found. Use corrected new_discovery/reports_ready.csv and inspect skipped_events.csv.")
 
     calculate_previous_revisions(events)
     boundaries = assign_scenario_levels(events)
+
+    # Detect co-releases across the complete event set before splitting results
+    # by timestamp quality, so simultaneous source/estimated events remain linked.
     co_release_map: dict[str, set[str]] = defaultdict(set)
     for event in events:
         stamp = event.scheduled_utc.replace(second=0, microsecond=0).isoformat()
@@ -845,73 +865,148 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         if i % 250 == 0:
             print(f"Processed {i:,}/{len(events):,} report events...")
 
-    thresholds = collect_flat_thresholds(reactions)
-    stats_rows, templates = make_statistics(events, reactions, thresholds)
-    apply_boundaries_to_templates(templates, boundaries)
-
     out = args.output
     out.mkdir(parents=True, exist_ok=True)
     write_csv(out / "event_reactions.csv", reactions)
-    write_csv(out / "group_stats.csv", stats_rows)
     write_csv(out / "derived_event_candles.csv", candles)
     write_csv(out / "skipped_events.csv", skipped)
-    (out / "scenario_templates.json").write_text(json.dumps(templates, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    report_count = 0
-    for rid, data in templates["reports"].items():
-        path = safe_report_path(out, rid)
-        path.write_text(report_text(data), encoding="utf-8")
-        report_count += 1
+    # Surprise boundaries use all history; response distributions and flat
+    # thresholds are calculated independently for source vs estimated times.
+    quality_groups = {
+        "source_time": [
+            event for event in events
+            if event.time_quality != "estimated_standard_release_time"
+        ],
+        "estimated_time": [
+            event for event in events
+            if event.time_quality == "estimated_standard_release_time"
+        ],
+    }
+    reaction_by_id = {row["event_id"]: row for row in reactions}
+    all_stats_rows: list[dict[str, Any]] = []
+    all_templates: dict[str, Any] = {
+        "schema_version": "1.0",
+        "generated_utc": datetime.now(UTC).isoformat(),
+        "method": {
+            "co_releases": "Detected across source-time and estimated-time events before statistics are split.",
+            "source_time": "Events with source timestamps or explicit source date/time columns.",
+            "estimated_time": "Events assigned a standard release time by new_discovery using currency timezone and historical DST.",
+            "daily_only": "All-day 23:59:59 sentinel events are excluded from intraday event-study inputs and retained in reports_daily_only.csv.",
+        },
+        "time_quality_groups": {},
+    }
+    report_counts_by_quality: dict[str, int] = {}
+    quality_counts: dict[str, Any] = {}
 
-    quality = Counter()
-    events_with_baseline = 0
-    for row in reactions:
-        if row.get("baseline_mid_close") is not None:
-            events_with_baseline += 1
-        if any(row.get(value_key(tf, h, "cum_return_pct")) is not None for tf, hs in HORIZONS.items() for h in hs):
-            quality["with_at_least_one_reaction"] += 1
-        else:
-            quality["without_complete_reaction_window"] += 1
+    for group_name, group_events in quality_groups.items():
+        group_ids = {event.event_id for event in group_events}
+        group_rows = [reaction_by_id[event_id] for event_id in group_ids]
+        thresholds = collect_flat_thresholds(group_rows)
+        stats_rows, templates = make_statistics(group_events, group_rows, thresholds)
+        apply_boundaries_to_templates(templates, boundaries)
+        for row in stats_rows:
+            row["time_quality_group"] = group_name
+        all_stats_rows.extend(stats_rows)
+        all_templates["time_quality_groups"][group_name] = templates
+        write_csv(out / f"group_stats_{group_name}.csv", stats_rows)
+
+        report_count = len(templates["reports"])
+        report_counts_by_quality[group_name] = report_count
+        report_root = out / group_name
+        for rid, data in templates["reports"].items():
+            report_path = safe_report_path(report_root, rid)
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(
+                f"TIME QUALITY GROUP: {group_name}\n\n" + report_text(data),
+                encoding="utf-8",
+            )
+
+        group_reactions = [row for row in reactions if row["event_id"] in group_ids]
+        group_baseline = sum(row.get("baseline_mid_close") is not None for row in group_reactions)
+        group_with_reaction = sum(
+            any(
+                row.get(value_key(tf, h, "cum_return_pct")) is not None
+                for tf, hs in HORIZONS.items() for h in hs
+            )
+            for row in group_reactions
+        )
+        quality_counts[group_name] = {
+            "events": len(group_events),
+            "report_series": report_count,
+            "numeric_actual_forecast_events": sum(
+                event.surprise_sign in ("beat", "miss", "inline") for event in group_events
+            ),
+            "events_with_baseline_quotes": group_baseline,
+            "events_with_at_least_one_complete_reaction_window": group_with_reaction,
+            "events_without_complete_reaction_window": len(group_events) - group_with_reaction,
+        }
+
+    write_csv(out / "group_stats.csv", all_stats_rows)
+    (out / "scenario_templates.json").write_text(
+        json.dumps(all_templates, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    events_with_baseline = sum(row.get("baseline_mid_close") is not None for row in reactions)
+    with_reaction = sum(
+        any(
+            row.get(value_key(tf, h, "cum_return_pct")) is not None
+            for tf, hs in HORIZONS.items() for h in hs
+        )
+        for row in reactions
+    )
+    time_status_counts = Counter(event.time_quality for event in events)
     summary = {
         "generated_utc": datetime.now(UTC).isoformat(),
         "input_counts": input_counts,
-        "reports_analyzed": report_count,
-        "unique_report_ids": len({e.report_id for e in events}),
-        "numeric_actual_forecast_events": sum(e.surprise_sign in ("beat", "miss", "inline") for e in events),
+        "reports_analyzed_by_time_quality": report_counts_by_quality,
+        "unique_report_series": len({event.report_id for event in events}),
+        "numeric_actual_forecast_events": sum(
+            event.surprise_sign in ("beat", "miss", "inline") for event in events
+        ),
         "events_with_baseline_quotes": events_with_baseline,
-        "events_with_at_least_one_complete_reaction_window": quality["with_at_least_one_reaction"],
-        "events_without_complete_reaction_window": quality["without_complete_reaction_window"],
-        "co_release_events": sum(not e.is_isolated for e in events),
+        "events_with_at_least_one_complete_reaction_window": with_reaction,
+        "events_without_complete_reaction_window": len(events) - with_reaction,
+        "co_release_events": sum(not event.is_isolated for event in events),
+        "time_quality_counts": dict(sorted(time_status_counts.items())),
+        "time_quality_groups": quality_counts,
         "bid_files_loaded": bid.files_loaded,
         "ask_files_loaded": ask.files_loaded,
         "bid_m1_rows_loaded": bid.rows_loaded,
         "ask_m1_rows_loaded": ask.rows_loaded,
         "derived_event_candle_rows": len(candles),
-        "outputs": ["event_reactions.csv", "group_stats.csv", "scenario_templates.json", "derived_event_candles.csv", "skipped_events.csv", "run_summary.json", "reports/**/*.txt"],
+        "outputs": [
+            "event_reactions.csv", "group_stats.csv",
+            "group_stats_source_time.csv", "group_stats_estimated_time.csv",
+            "scenario_templates.json", "derived_event_candles.csv",
+            "skipped_events.csv", "run_summary.json",
+            "source_time/reports/**/*.txt", "estimated_time/reports/**/*.txt",
+        ],
         "notes": [
-            "Historical analyzer reads only data/economic_data/**/*.csv. It does not read either Forex Factory cache.",
-            "The current/main Forex Factory cache is used only by the separate live Java calendar collector to locate future releases.",
-            "Scenario groups are report-specific q33/q67 bins for beat and miss plus inline.",
+            "Input is prepared new_discovery/reports_ready.csv; source_file + currency preserve separate report-series identities.",
+            "Source-time and estimated-time probabilities are generated separately; rows are never pooled between these groups.",
+            "Co-releases are detected across both timestamp-quality groups before separate statistics are calculated.",
+            "All-day 23:59:59 events are excluded from intraday analysis and retained in reports_daily_only.csv.",
+            "Actual/Forecast surprise-size boundaries are report-series-specific and use full available history.",
             "Primary probability period is 2023-2026; ALL and earlier periods are also written.",
             "M5/M15 event candles are aggregated from complete M1 BID/ASK candles; no interpolation.",
-            "Cumulative returns at the same elapsed horizon are identical across frame sizes when the bars are complete; body/range/wick metrics are frame-specific.",
-            "Flat thresholds use 0.5*sigma pooled across unique release timestamps for timeframe/horizon/metric/period.",
             "Probabilities are descriptive historical frequencies, not calibrated guarantees or causal attribution.",
         ],
     }
-    (out / "run_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "run_summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Analyze each historical economic report against XAUUSD BID/ASK candles.")
-    parser.add_argument("--economic-data", type=Path, required=True, help="Root folder containing one historical CSV per report.")
+    parser.add_argument("--economic-data", type=Path, required=True, help="Folder containing prepared reports_ready.csv, or one CSV per report.")
     parser.add_argument("--bid-root", type=Path, required=True, help="BID daily M1 root: YYYY/MM/XAUUSD_M1_BID_YYYY-MM-DD.csv")
     parser.add_argument("--ask-root", type=Path, required=True, help="ASK daily M1 root: YYYY/MM/XAUUSD_M1_ASK_YYYY-MM-DD.csv")
     parser.add_argument("--output", type=Path, required=True, help="Output folder for per-report TXT files, CSV statistics and JSON templates.")
     parser.add_argument("--naive-timezone", default="UTC", help="Timezone for event timestamps without an offset, or 'skip'.")
-    parser.add_argument("--allow-midnight", action="store_true", help="Accept timestamps at midnight when verified as real publication times.")
+    parser.add_argument("--allow-midnight", action="store_true", help="Accept exact 00:00 UTC timestamps in the already-normalized reports_ready.csv.")
     parser.add_argument("--price-cache-days", type=int, default=8, help="Number of daily BID/ASK files retained in memory.")
     return parser
 

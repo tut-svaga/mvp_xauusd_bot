@@ -83,6 +83,10 @@ def _is_midnight(value: datetime) -> bool:
     return value.hour == 0 and value.minute == 0 and value.second == 0
 
 
+def _is_end_of_day_sentinel(value: datetime) -> bool:
+    return value.hour == 23 and value.minute == 59 and value.second == 59
+
+
 def normalize_row_datetime(
     row: dict[str, str],
     event: str,
@@ -96,42 +100,70 @@ def normalize_row_datetime(
     raw_date = get_value(row, "date")
     raw_time = get_value(row, "time")
 
-    selected = None
-    selected_source = ""
-    utc_candidate = parse_datetime(raw_utc)
-    if utc_candidate is not None and not _is_midnight(utc_candidate):
-        selected = utc_candidate
-        selected_source = "datetime_utc"
-
+    # DateTime is the original calendar timestamp in the source CSV. Inspect
+    # its clock before timezone conversion: a source 23:59:59 sentinel must
+    # not turn into an apparently valid 22:29:59/23:29:59 local timestamp.
     primary_candidate = parse_datetime(raw_datetime)
     local_candidate = parse_datetime(raw_local)
+    utc_candidate = parse_datetime(raw_utc)
 
-    if selected is None:
-        if primary_candidate is not None and not _is_midnight(primary_candidate):
-            selected = primary_candidate
-            selected_source = "DateTime"
-        elif local_candidate is not None and not _is_midnight(local_candidate):
-            selected = local_candidate
-            selected_source = "datetime_local"
-        elif primary_candidate is not None:
-            selected = primary_candidate
-            selected_source = "DateTime"
-        elif local_candidate is not None:
-            selected = local_candidate
-            selected_source = "datetime_local"
+    selected = None
+    selected_source = ""
+    for candidate, source in (
+        (primary_candidate, "DateTime"),
+        (local_candidate, "datetime_local"),
+        (utc_candidate, "datetime_utc"),
+    ):
+        if candidate is not None and not _is_midnight(candidate) and not _is_end_of_day_sentinel(candidate):
+            selected = candidate
+            selected_source = source
+            break
 
-    base_date = selected.date() if selected else parse_date(raw_date)
-    if selected_source == "datetime_local":
-        date_status = "recovered_from_datetime_local"
-    elif selected_source:
+    # If the original source timestamp is an all-day marker, retain its date
+    # and numeric observations but deliberately do not assign an intraday time.
+    source_for_date = primary_candidate or local_candidate or utc_candidate
+    if primary_candidate is not None and _is_end_of_day_sentinel(primary_candidate):
+        return {
+            "DateTime": "",
+            "date": primary_candidate.date().isoformat(),
+            "time": "",
+            "datetime_local": "",
+            "datetime_utc": "",
+            "date_status": "source_datetime",
+            "time_status": "all_day_sentinel",
+        }
+
+    if selected is None and source_for_date is not None and _is_end_of_day_sentinel(source_for_date):
+        return {
+            "DateTime": "",
+            "date": source_for_date.date().isoformat(),
+            "time": "",
+            "datetime_local": "",
+            "datetime_utc": "",
+            "date_status": "source_datetime",
+            "time_status": "all_day_sentinel",
+        }
+
+    # Keep the event date from the original DateTime where possible. This is
+    # important for timestamps close to midnight and timezone conversions.
+    base_date = (
+        primary_candidate.date() if primary_candidate
+        else (local_candidate.date() if local_candidate
+              else (utc_candidate.date() if utc_candidate else parse_date(raw_date)))
+    )
+    if primary_candidate is not None:
         date_status = "source_datetime"
+    elif local_candidate is not None:
+        date_status = "recovered_from_datetime_local"
+    elif utc_candidate is not None:
+        date_status = "recovered_from_datetime_utc"
     elif base_date:
         date_status = "recovered_from_date_column"
     else:
         date_status = "unresolved"
 
     normalized = None
-    if selected is not None and not _is_midnight(selected):
+    if selected is not None:
         assumed_timezone = selected.tzinfo is None
         if selected_source == "datetime_utc" and assumed_timezone:
             selected = selected.replace(tzinfo=timezone.utc)
@@ -144,15 +176,17 @@ def normalize_row_datetime(
             time_status = "source_datetime_assumed_target_timezone"
         else:
             time_status = "source_datetime"
-    else:
-        time_status = "unresolved"
 
+    # A separate explicit time is usable when its clock is not a sentinel.
     if normalized is None and base_date:
         separate_time = parse_time(raw_time)
-        if separate_time and separate_time != time(0, 0):
+        if separate_time and separate_time not in (time(0, 0), time(23, 59, 59)):
             normalized = datetime.combine(base_date, separate_time).replace(tzinfo=target_zone)
             time_status = "source_date_and_time_columns"
 
+    # Midnight is a missing-time marker in these source files. Replace it
+    # with the standard slot configured for the event currency; zoneinfo
+    # applies the historical summer/winter offset for the actual event date.
     if normalized is None and base_date:
         expected = expected_release_slot(event, currency)
         if expected:

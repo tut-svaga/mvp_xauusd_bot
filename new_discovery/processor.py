@@ -25,6 +25,7 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
 
     ready: list[dict[str, str]] = []
     review: list[dict[str, str]] = []
+    daily_only: list[dict[str, str]] = []
     excluded: Counter[tuple[str, str]] = Counter()
     currencies: Counter[str] = Counter()
     categories: Counter[str] = Counter()
@@ -77,7 +78,9 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
         currencies[currency] += 1
         categories[category] += 1
         time_statuses[record["time_status"]] += 1
-        if record["datetime_local"]:
+        if record["time_status"] == "all_day_sentinel":
+            daily_only.append(record)
+        elif record["datetime_local"]:
             ready.append(record)
         else:
             review.append(record)
@@ -85,6 +88,7 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
     output_dir.mkdir(parents=True, exist_ok=True)
     _write_csv(output_dir / "reports_ready.csv", ready, OUTPUT_COLUMNS)
     _write_csv(output_dir / "reports_review.csv", review, OUTPUT_COLUMNS)
+    _write_csv(output_dir / "reports_daily_only.csv", daily_only, OUTPUT_COLUMNS)
 
     excluded_rows = [
         {"reason": reason, "event": event, "rows": count}
@@ -94,7 +98,7 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
 
     ready_by_currency = Counter(row["Currency"] for row in ready)
     review_by_currency = Counter(row["Currency"] for row in review)
-    all_selected = ready + review
+    daily_by_currency = Counter(row["Currency"] for row in daily_only)
     summary = {
         "input_directory": str(input_dir),
         "output_directory": str(output_dir),
@@ -104,6 +108,7 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
         "candidate_rows": candidates,
         "ready_rows": len(ready),
         "review_rows": len(review),
+        "daily_only_rows": len(daily_only),
         "duplicates_removed": duplicates,
         "excluded_rows": sum(excluded.values()),
         "estimated_time_rows": time_statuses["estimated_standard_release_time"],
@@ -113,18 +118,26 @@ def prepare_reports(input_dir: Path, output_dir: Path, target_timezone: str) -> 
             + time_statuses["source_datetime_assumed_target_timezone"]
             + time_statuses["source_date_and_time_columns"]
         ),
+        "all_day_sentinel_rows": time_statuses["all_day_sentinel"],
         "recovered_date_rows": sum(
-            row["date_status"] in {"recovered_from_datetime_local", "recovered_from_date_column"}
-            for row in all_selected
+            row["date_status"] in {
+                "recovered_from_datetime_local", "recovered_from_datetime_utc",
+                "recovered_from_date_column"
+            }
+            for row in ready + review + daily_only
         ),
         "currencies": {
             currency: {
                 "ready": ready_by_currency[currency],
                 "review": review_by_currency[currency],
-                "total": ready_by_currency[currency] + review_by_currency[currency],
+                "daily_only": daily_by_currency[currency],
+                "total": (
+                    ready_by_currency[currency] + review_by_currency[currency]
+                    + daily_by_currency[currency]
+                ),
             }
             for currency in sorted(SUPPORTED_CURRENCIES)
-            if ready_by_currency[currency] or review_by_currency[currency]
+            if ready_by_currency[currency] or review_by_currency[currency] or daily_by_currency[currency]
         },
         "categories": dict(sorted(categories.items())),
         "time_statuses": dict(sorted(time_statuses.items())),

@@ -38,3 +38,22 @@ py -3 -m unittest discover -s new_discovery\tests -v
 00:00 is treated as a missing-time placeholder. A standard release-time estimate is assigned using the report currency's timezone and converted to the requested output timezone. This estimate is not proof that a historical release occurred at that exact minute.
 
 The date is taken from the source timestamp/date column. This pipeline does not invent historical release dates or reconstruct exceptional postponements.
+
+## XAUUSD event-reaction analysis
+
+After running discovery, the existing reaction analyzer consumes the single reports_ready.csv. It uses the source_file + Currency columns to keep every report/currency series separate.
+
+Run from the repository root on Windows:
+
+py -3 multi_event_reaction_analyzer.py --economic-data artifacts\new_discovery --bid-root "E:\work\XAU_gold\XAUUSD\raw\BID" --ask-root "E:\work\XAU_gold\XAUUSD\raw\ASK" --output artifacts\new_discovery\analysis --naive-timezone UTC --allow-midnight
+
+The analyzer:
+- detects co-releases across source-time and estimated-time events before splitting their statistics;
+- writes independent probabilities and report summaries for source_time and estimated_time;
+- accepts 00:00 UTC in the normalized ready dataset (midnight placeholders were already resolved by discovery);
+- ignores reports_daily_only.csv, reports_review.csv, and its own prior analysis outputs;
+- uses XAUUSD BID/ASK midpoint M1 candles and produces M1/M5/M15 reaction metrics for 1/5/15/30/60/120-minute horizons.
+
+Main outputs are analysis/event_reactions.csv, analysis/group_stats_source_time.csv, analysis/group_stats_estimated_time.csv, analysis/run_summary.json, plus per-report text files under analysis/source_time/reports and analysis/estimated_time/reports.
+
+reports_daily_only.csv remains separate and is not included in intraday event studies.
