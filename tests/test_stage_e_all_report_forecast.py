@@ -71,6 +71,14 @@ class TrainingDataTests(unittest.TestCase):
                     "2024-02-10T13:30:00+00:00",
                 ),
                 self._row(
+                    "inflation/cpi_m_m__usd",
+                    "inflation/cpi_m_m.csv",
+                    "USD",
+                    "source_datetime_assumed_target_timezone",
+                    "CPI m/m",
+                    "2024-02-11T13:30:00+00:00",
+                ),
+                self._row(
                     "inflation/backup_20240101/cpi_m_m__usd",
                     "inflation/backup_20240101/cpi_m_m.csv",
                     "USD",
@@ -93,7 +101,8 @@ class TrainingDataTests(unittest.TestCase):
         self.assertEqual(len(frame), 2)
         self.assertEqual(frame["currency"].nunique(), 2)
         self.assertEqual(audit["backup_rows_excluded"], 1)
-        self.assertEqual(audit["non_source_time_rows_excluded"], 1)
+        self.assertEqual(audit["assumed_timezone_rows_excluded"], 1)
+        self.assertEqual(audit["non_source_time_rows_excluded"], 2)
         self.assertEqual(audit["unique_report_series"], 2)
 
 
