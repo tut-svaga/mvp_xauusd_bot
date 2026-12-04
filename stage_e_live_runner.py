@@ -201,6 +201,64 @@ def write_release_result(
     return latest_json, latest_html, payload
 
 
+
+def inspect_profile(model: dict[str, Any], currency: str, event_name: str) -> dict[str, Any]:
+    """Return the exact trained profile and its eligibility before a live release."""
+    currency = clean(currency).upper()
+    event_name = clean(event_name)
+    lookup = build_lookup(model)
+    report_id = lookup.get((currency, norm_name(event_name)))
+    if not report_id:
+        available = []
+        for rid, profile in model.get("reports", {}).items():
+            if clean(profile.get("currency")).upper() != currency:
+                continue
+            names = profile.get("event_names") or [profile.get("report", "")]
+            for name in names:
+                available.append({"report_id": rid, "event": name})
+        return {
+            "matched": False,
+            "currency": currency,
+            "event": event_name,
+            "same_currency_profiles": available,
+        }
+
+    profile = model["reports"][report_id]
+    horizons = {}
+    for horizon in HORIZONS:
+        item = model.get("horizons", {}).get(str(horizon), {}).get("reports", {}).get(report_id, {})
+        stats = item.get("walk_forward", {})
+        horizons[str(horizon)] = {
+            "eligible_for_weight": bool(item.get("eligible_for_weight")),
+            "weight_pct": item.get("weight_pct"),
+            "events": item.get("events"),
+            "oos_events": stats.get("oos_events"),
+            "bss": stats.get("bss"),
+            "groups": item.get("groups", {}),
+        }
+    return {
+        "matched": True,
+        "report_id": report_id,
+        "report": profile.get("report"),
+        "event_names": profile.get("event_names"),
+        "currency": currency,
+        "source_file": profile.get("source_file"),
+        "data_start": profile.get("data_start"),
+        "data_end": profile.get("data_end"),
+        "events_with_actual_forecast": profile.get("events_with_actual_forecast"),
+        "horizons": horizons,
+    }
+
+
+def print_profile_check(model: dict[str, Any], currency: str, event_name: str) -> int:
+    result = inspect_profile(model, currency, event_name)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if not result["matched"]:
+        return 2
+    if not any(result["horizons"][h]["eligible_for_weight"] for h in ("5", "15")):
+        return 3
+    return 0
+
 def process_cache(
     model: dict[str, Any],
     cache_path: Path,
@@ -322,8 +380,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="Fast local Forex Factory -> Stage E -> local report/Telegram runner."
     )
     parser.add_argument("--model", required=True, type=Path, help="Path to artifacts/stage_e/stage_e_model.json")
-    parser.add_argument("--cache", required=True, type=Path, help="Path to forex_factory_cache.csv")
-    parser.add_argument("--update-script", required=True, type=Path, help="Existing update.py wrapper")
+    parser.add_argument("--cache", type=Path, help="Path to forex_factory_cache.csv")
+    parser.add_argument("--update-script", type=Path, help="Existing update.py wrapper")
+    parser.add_argument("--check-profile", nargs=2, metavar=("CURRENCY", "EVENT"),
+                        help="Check whether a report has an exact Stage E profile and eligible weights; exits without updating the calendar.")
     parser.add_argument("--scraper-dir", type=Path, default=None, help="Working directory for update.py; defaults to update.py parent")
     parser.add_argument("--timezone", default="Europe/Chisinau")
     parser.add_argument("--refresh-seconds", type=float, default=10.0, help="Target interval between calendar refresh cycles")
@@ -347,13 +407,19 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("update-timeout-seconds/startup-grace-seconds cannot be negative")
 
     model_path = args.model.resolve()
+    model = load_model(model_path)
+    if args.check_profile:
+        return print_profile_check(model, args.check_profile[0], args.check_profile[1])
+
+    if not args.cache or not args.update_script:
+        parser.error("--cache and --update-script are required unless --check-profile is used")
+
     cache_path = args.cache.resolve()
     update_script = args.update_script.resolve()
     scraper_dir = (args.scraper_dir or update_script.parent).resolve()
     output_dir = args.output_dir.resolve()
     state_path = args.state.resolve()
 
-    model = load_model(model_path)
     LOG.info("Loaded Stage E model: %d report series", len(model.get("reports", {})))
     LOG.info("Cache: %s", cache_path)
     LOG.info("Updater: %s", update_script)
