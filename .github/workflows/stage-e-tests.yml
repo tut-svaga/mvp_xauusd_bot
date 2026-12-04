@@ -21,4 +21,4 @@ jobs:
       - name: Compile Stage E
         run: python -m py_compile stage_e_all_report_forecast.py
       - name: Run Stage E tests
-        run: python -m unittest tests.test_stage_e_all_report_forecast -v
+        run: python -m unittest discover -s tests -p "test_stage_e*.py" -v
