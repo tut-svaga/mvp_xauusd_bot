@@ -53,7 +53,9 @@ py -3 stage_e_live_runner.py `
 
 ## Telegram
 
-После проверки dry-run и наличия переменных окружения `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID_SER` добавьте:
+Runner автоматически читает локальный файл `.env` в корне проекта (если он есть), а затем использует переменные `TELEGRAM_BOT_TOKEN` и `TELEGRAM_CHAT_ID_SER`. Сам файл `.env` не добавляйте в Git.
+
+После проверки dry-run добавьте:
 
 ```powershell
 --send-telegram
