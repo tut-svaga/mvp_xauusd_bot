@@ -141,10 +141,12 @@ def write_release_result(
     output_dir: Path,
     refresh_info: dict[str, Any],
     *,
+    detected_at: datetime,
+    prediction_ready_at: datetime,
     no_profile_reason: str | None = None,
 ) -> tuple[Path, Path, dict[str, Any]]:
-    detected = datetime.now(UTC)
-    prediction_ready = datetime.now(UTC)
+    detected = detected_at
+    prediction_ready = prediction_ready_at
     day_dir, stamp = safe_group_stamp(minute_key)
     release_dir = output_dir / day_dir
     release_dir.mkdir(parents=True, exist_ok=True)
@@ -256,6 +258,7 @@ def process_cache(
         if not once and stable_for < settle_seconds:
             continue
 
+        detected_at = datetime.now(UTC)
         matched, unmatched = profile_match_status(model, records)
         prediction = None
         no_profile_reason = None
@@ -267,6 +270,7 @@ def process_cache(
         else:
             no_profile_reason = "No exact currency + event-name match in the Stage E historical model."
 
+        prediction_ready_at = datetime.now(UTC)
         latest_json, latest_html, payload = write_release_result(
             prediction,
             records,
@@ -275,6 +279,8 @@ def process_cache(
             signature,
             output_dir,
             refresh_info,
+            detected_at=detected_at,
+            prediction_ready_at=prediction_ready_at,
             no_profile_reason=no_profile_reason,
         )
 
