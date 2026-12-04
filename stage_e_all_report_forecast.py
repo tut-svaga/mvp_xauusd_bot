@@ -1052,15 +1052,15 @@ def send_telegram(message: str) -> None:
     chat_ids = list(dict.fromkeys(
         chat_id
         for chat_id in (
+            os.getenv("TELEGRAM_CHAT_ID_VAS", "").strip(),
             os.getenv("TELEGRAM_CHAT_ID_SER", "").strip(),
-            os.getenv("TELEGRAM_CHAT_ID_SECOND", "").strip(),
         )
         if chat_id
     ))
     if not token or not chat_ids:
         raise RuntimeError(
-            "TELEGRAM_BOT_TOKEN and at least one of TELEGRAM_CHAT_ID_SER / "
-            "TELEGRAM_CHAT_ID_SECOND must be set."
+            "TELEGRAM_BOT_TOKEN and at least one of TELEGRAM_CHAT_ID_VAS / "
+            "TELEGRAM_CHAT_ID_SER must be set."
         )
 
     url = f"https://api.telegram.org/bot{token}/sendMessage"
