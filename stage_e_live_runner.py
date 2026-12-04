@@ -419,7 +419,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state", type=Path, default=Path("artifacts/stage_e/live_state.json"))
     parser.add_argument("--env-file", type=Path, default=Path(".env"),
                         help="Optional project .env file for Telegram credentials.")
-    parser.add_argument("--send-telegram", action="store_true", help="Send results using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID_SER / TELEGRAM_CHAT_ID_SECOND")
+    parser.add_argument("--send-telegram", action="store_true", help="Send results using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID_VAS / TELEGRAM_CHAT_ID_SER")
     parser.add_argument("--once", action="store_true", help="Refresh once, process current cache, and exit")
     return parser
 
