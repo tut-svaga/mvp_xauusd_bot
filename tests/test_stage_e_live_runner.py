@@ -4,6 +4,7 @@ import csv
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -124,6 +125,40 @@ class LiveRunnerTests(unittest.TestCase):
                 once=True,
             )
             self.assertEqual(second, 0)
+
+            # A dry-run must not consume the release: Telegram can still be
+            # enabled afterwards and should send the same signature exactly once.
+            with patch("stage_e_live_runner.send_telegram") as send_mock:
+                third = process_cache(
+                    make_model(),
+                    cache,
+                    output,
+                    state,
+                    {"duration_ms": 850.0, "return_code": 0},
+                    send=True,
+                    lookback_hours=12.0,
+                    settle_seconds=0.0,
+                    startup_grace_seconds=999999.0,
+                    once=True,
+                )
+                self.assertEqual(third, 1)
+                send_mock.assert_called_once()
+
+            with patch("stage_e_live_runner.send_telegram") as send_mock:
+                fourth = process_cache(
+                    make_model(),
+                    cache,
+                    output,
+                    state,
+                    {"duration_ms": 800.0, "return_code": 0},
+                    send=True,
+                    lookback_hours=12.0,
+                    settle_seconds=0.0,
+                    startup_grace_seconds=999999.0,
+                    once=True,
+                )
+                self.assertEqual(fourth, 0)
+                send_mock.assert_not_called()
 
 
 if __name__ == "__main__":
