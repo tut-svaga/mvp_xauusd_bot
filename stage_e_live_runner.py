@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Low-latency local runner for the Stage E all-report XAUUSD model.
+
+The updater contract mirrors the existing mvp_render_tg orchestrator:
+    python update.py --cache <absolute-csv-path> --timezone Europe/Chisinau
+
+Unlike the legacy Stage D orchestrator, this runner does not wait for a fixed
+set of eight USD releases. It evaluates each timestamp group as soon as
+Actual/Forecast values appear, then emits an update if more co-releases arrive.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from stage_e_all_report_forecast import (
+    build_lookup,
+    clean,
+    format_telegram_message,
+    load_model,
+    norm_name,
+    predict_from_actuals,
+    read_calendar_cache,
+    send_telegram,
+    atomic_write_json,
+)
+
+UTC = timezone.utc
+LOG = logging.getLogger("stage_e_live_runner")
+
+
+def iso_now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def load_live_state(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {"pending": {}, "processed": {}, "started_epoch": None}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {
+            "pending": data.get("pending", {}),
+            "processed": data.get("processed", {}),
+            "started_epoch": data.get("started_epoch"),
+        }
+    except (OSError, json.JSONDecodeError, AttributeError):
+        LOG.warning("State file is unreadable; starting with a fresh watcher state: %s", path)
+        return {"pending": {}, "processed": {}, "started_epoch": None}
+
+
+def file_snapshot(path: Path) -> dict[str, Any]:
+    try:
+        stat = path.stat()
+        return {
+            "exists": True,
+            "size_bytes": stat.st_size,
+            "mtime_utc": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
+        }
+    except OSError:
+        return {"exists": False, "size_bytes": None, "mtime_utc": None}
+
+
+def run_updater(
+    update_script: Path,
+    scraper_dir: Path,
+    cache_path: Path,
+    timezone_name: str,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    if not update_script.is_file():
+        raise FileNotFoundError(f"Forex Factory update.py not found: {update_script}")
+    started = datetime.now(UTC)
+    before = file_snapshot(cache_path)
+    command = [
+        sys.executable,
+        str(update_script),
+        "--cache",
+        str(cache_path),
+        "--timezone",
+        timezone_name,
+    ]
+    LOG.info("Refreshing Forex Factory cache: %s", cache_path)
+    completed = subprocess.run(
+        command,
+        cwd=scraper_dir,
+        check=False,
+        timeout=timeout_seconds if timeout_seconds > 0 else None,
+    )
+    finished = datetime.now(UTC)
+    after = file_snapshot(cache_path)
+    result = {
+        "command": command,
+        "started_utc": started.isoformat(),
+        "finished_utc": finished.isoformat(),
+        "duration_ms": round((finished - started).total_seconds() * 1000, 1),
+        "return_code": completed.returncode,
+        "cache_before": before,
+        "cache_after": after,
+    }
+    if completed.returncode != 0:
+        raise RuntimeError(f"Forex Factory update.py exited with code {completed.returncode}")
+    LOG.info(
+        "Calendar refresh completed in %.1f ms; cache size=%s bytes",
+        result["duration_ms"],
+        after.get("size_bytes"),
+    )
+    return result
+
+
+def profile_match_status(model: dict[str, Any], records: list[dict[str, Any]]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    lookup = build_lookup(model)
+    matched, unmatched = [], []
+    for record in records:
+        currency = clean(record.get("currency")).upper()
+        event = clean(record.get("event"))
+        target = matched if (currency, norm_name(event)) in lookup else unmatched
+        target.append({"currency": currency, "event": event})
+    return matched, unmatched
+
+
+def safe_group_stamp(minute_key: str) -> tuple[str, str]:
+    stamp = datetime.fromisoformat(minute_key)
+    return stamp.strftime("%Y-%m-%d"), stamp.strftime("%Y%m%d_%H%M")
+
+
+def write_release_result(
+    prediction: dict[str, Any] | None,
+    records: list[dict[str, Any]],
+    unmatched: list[dict[str, str]],
+    minute_key: str,
+    signature: str,
+    output_dir: Path,
+    refresh_info: dict[str, Any],
+    *,
+    no_profile_reason: str | None = None,
+) -> tuple[Path, Path, dict[str, Any]]:
+    detected = datetime.now(UTC)
+    prediction_ready = datetime.now(UTC)
+    day_dir, stamp = safe_group_stamp(minute_key)
+    release_dir = output_dir / day_dir
+    release_dir.mkdir(parents=True, exist_ok=True)
+    basename = f"release_{stamp}_{signature[:10]}"
+    payload = {
+        "schema_version": "1.0",
+        "kind": "stage_e_live_release",
+        "release_minute_utc": minute_key,
+        "records_received": records,
+        "matched_profiles": prediction.get("reports_matched", 0) if prediction else 0,
+        "unmatched_reports": unmatched,
+        "no_profile_reason": no_profile_reason,
+        "refresh": refresh_info,
+        "detected_utc": detected.isoformat(),
+        "prediction_ready_utc": prediction_ready.isoformat(),
+        "detection_to_prediction_ms": round(
+            (prediction_ready - detected).total_seconds() * 1000, 1
+        ),
+        "prediction": prediction,
+    }
+    archive_json = release_dir / f"{basename}.json"
+    archive_html = release_dir / f"{basename}.html"
+    latest_json = output_dir / "latest_prediction.json"
+    latest_html = output_dir / "latest_telegram_message.html"
+    atomic_write_json(archive_json, payload)
+    atomic_write_json(latest_json, payload)
+
+    if prediction is not None:
+        message = format_telegram_message(prediction)
+    else:
+        event_lines = [
+            f"{row['currency']} {row['event']}: Actual={next((x.get('actual', '') for x in records if x.get('currency') == row['currency'] and x.get('event') == row['event']), '')}"
+            for row in unmatched
+        ]
+        message = (
+            "<b>XAUUSD — публикация обнаружена, исторический профиль не найден</b>\n"
+            + "\n".join(event_lines)
+            + "\nПроверьте соответствие названия отчёта историческому каталогу."
+        )
+    header = (
+        f"<b>Публикация (UTC): {minute_key}</b>\n"
+        f"Обновление календаря: {refresh_info.get('duration_ms', 0):.0f} мс\n"
+        f"Локальный расчёт: {payload['detection_to_prediction_ms']:.1f} мс\n\n"
+    )
+    message = header + message
+    archive_html.write_text(message + "\n", encoding="utf-8")
+    latest_html.write_text(message + "\n", encoding="utf-8")
+    payload["telegram_message"] = message
+    # Refresh the JSON after adding the exact message that was shown/sent.
+    atomic_write_json(archive_json, payload)
+    atomic_write_json(latest_json, payload)
+    return latest_json, latest_html, payload
+
+
+def process_cache(
+    model: dict[str, Any],
+    cache_path: Path,
+    output_dir: Path,
+    state_path: Path,
+    refresh_info: dict[str, Any],
+    *,
+    send: bool,
+    lookback_hours: float,
+    settle_seconds: float,
+    startup_grace_seconds: float,
+    once: bool = False,
+) -> int:
+    state = load_live_state(state_path)
+    now_epoch = time.time()
+    if state.get("started_epoch") is None:
+        state["started_epoch"] = now_epoch
+
+    groups = read_calendar_cache(cache_path, lookback_hours=lookback_hours)
+    if not groups:
+        LOG.info("No release groups with published numeric Actual/Forecast in the current lookback window.")
+        atomic_write_json(state_path, state)
+        return 0
+
+    emitted = 0
+    for minute_key, records in sorted(groups.items()):
+        signature = __import__("hashlib").sha256(
+            json.dumps(records, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        previous_signature = state["processed"].get(minute_key)
+        if previous_signature == signature:
+            continue
+
+        # On first start, mark older releases as seen, but keep a short catch-up
+        # window so a runner started a few minutes late can still catch the release.
+        release_epoch = datetime.fromisoformat(minute_key).timestamp()
+        if (
+            previous_signature is None
+            and release_epoch < float(state["started_epoch"]) - startup_grace_seconds
+        ):
+            state["processed"][minute_key] = signature
+            state["pending"].pop(minute_key, None)
+            continue
+
+        pending = state["pending"].get(minute_key)
+        if not pending or pending.get("signature") != signature:
+            state["pending"][minute_key] = {
+                "signature": signature,
+                "records": records,
+                "last_change_epoch": now_epoch,
+            }
+            pending = state["pending"][minute_key]
+
+        stable_for = now_epoch - float(pending.get("last_change_epoch", now_epoch))
+        if not once and stable_for < settle_seconds:
+            continue
+
+        matched, unmatched = profile_match_status(model, records)
+        prediction = None
+        no_profile_reason = None
+        if matched:
+            try:
+                prediction = predict_from_actuals(model, records)
+            except ValueError as exc:
+                no_profile_reason = str(exc)
+        else:
+            no_profile_reason = "No exact currency + event-name match in the Stage E historical model."
+
+        latest_json, latest_html, payload = write_release_result(
+            prediction,
+            records,
+            unmatched,
+            minute_key,
+            signature,
+            output_dir,
+            refresh_info,
+            no_profile_reason=no_profile_reason,
+        )
+
+        message = payload["telegram_message"]
+        if send:
+            send_telegram(message)
+            LOG.info(
+                "Telegram sent: %s; matched=%d; file=%s",
+                minute_key,
+                payload["matched_profiles"],
+                latest_json,
+            )
+        else:
+            print("\n" + message.replace("<b>", "").replace("</b>", ""))
+            LOG.info(
+                "Dry run: result saved locally; Telegram not sent. File: %s",
+                latest_json,
+            )
+
+        state["processed"][minute_key] = signature
+        state["pending"].pop(minute_key, None)
+        atomic_write_json(state_path, state)
+        emitted += 1
+
+    atomic_write_json(state_path, state)
+    return emitted
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Fast local Forex Factory -> Stage E -> local report/Telegram runner."
+    )
+    parser.add_argument("--model", required=True, type=Path, help="Path to artifacts/stage_e/stage_e_model.json")
+    parser.add_argument("--cache", required=True, type=Path, help="Path to forex_factory_cache.csv")
+    parser.add_argument("--update-script", required=True, type=Path, help="Existing update.py wrapper")
+    parser.add_argument("--scraper-dir", type=Path, default=None, help="Working directory for update.py; defaults to update.py parent")
+    parser.add_argument("--timezone", default="Europe/Chisinau")
+    parser.add_argument("--refresh-seconds", type=float, default=10.0, help="Target interval between calendar refresh cycles")
+    parser.add_argument("--update-timeout-seconds", type=float, default=180.0, help="Timeout for one update.py run; 0 disables timeout")
+    parser.add_argument("--settle-seconds", type=float, default=0.0, help="Optional debounce; 0 processes the first available Actual immediately")
+    parser.add_argument("--lookback-hours", type=float, default=12.0)
+    parser.add_argument("--startup-grace-seconds", type=float, default=300.0)
+    parser.add_argument("--output-dir", type=Path, default=Path("artifacts/stage_e/live"))
+    parser.add_argument("--state", type=Path, default=Path("artifacts/stage_e/live_state.json"))
+    parser.add_argument("--send-telegram", action="store_true", help="Send results using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID_SER")
+    parser.add_argument("--once", action="store_true", help="Refresh once, process current cache, and exit")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.refresh_seconds <= 0 or args.settle_seconds < 0 or args.lookback_hours <= 0:
+        parser.error("refresh-seconds/lookback-hours must be positive and settle-seconds non-negative")
+    if args.update_timeout_seconds < 0 or args.startup_grace_seconds < 0:
+        parser.error("update-timeout-seconds/startup-grace-seconds cannot be negative")
+
+    model_path = args.model.resolve()
+    cache_path = args.cache.resolve()
+    update_script = args.update_script.resolve()
+    scraper_dir = (args.scraper_dir or update_script.parent).resolve()
+    output_dir = args.output_dir.resolve()
+    state_path = args.state.resolve()
+
+    model = load_model(model_path)
+    LOG.info("Loaded Stage E model: %d report series", len(model.get("reports", {})))
+    LOG.info("Cache: %s", cache_path)
+    LOG.info("Updater: %s", update_script)
+    LOG.info("Refresh target interval: %.1f seconds; debounce: %.1f seconds",
+             args.refresh_seconds, args.settle_seconds)
+
+    while True:
+        cycle_started = time.monotonic()
+        refresh_info: dict[str, Any]
+        try:
+            refresh_info = run_updater(
+                update_script,
+                scraper_dir,
+                cache_path,
+                args.timezone,
+                args.update_timeout_seconds,
+            )
+        except Exception as exc:
+            LOG.exception("Calendar refresh failed; processing the last valid cache and retrying next cycle: %s", exc)
+            refresh_info = {
+                "started_utc": iso_now(),
+                "finished_utc": iso_now(),
+                "duration_ms": None,
+                "error": str(exc),
+                "cache_after": file_snapshot(cache_path),
+            }
+
+        emitted = process_cache(
+            model,
+            cache_path,
+            output_dir,
+            state_path,
+            refresh_info,
+            send=args.send_telegram,
+            lookback_hours=args.lookback_hours,
+            settle_seconds=args.settle_seconds,
+            startup_grace_seconds=args.startup_grace_seconds,
+            once=args.once,
+        )
+        if args.once:
+            LOG.info("One-shot run complete; release groups emitted: %d", emitted)
+            return 0
+
+        elapsed = time.monotonic() - cycle_started
+        sleep_for = max(0.0, args.refresh_seconds - elapsed)
+        if sleep_for > 0:
+            time.sleep(sleep_for)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=os.getenv("STAGE_E_LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s: %(message)s",
+    )
+    try:
+        raise SystemExit(main())
+    except Exception:
+        LOG.exception("Stage E live runner failed")
+        raise SystemExit(1)
