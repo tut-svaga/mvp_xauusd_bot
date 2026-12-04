@@ -39,6 +39,29 @@ UTC = timezone.utc
 LOG = logging.getLogger("stage_e_live_runner")
 
 
+
+def load_env_file(path: Path) -> bool:
+    """Load simple KEY=VALUE entries without requiring python-dotenv."""
+    if not path.is_file():
+        return False
+    for raw_line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.lower().startswith("export "):
+            line = line[7:].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key:
+            continue
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        os.environ.setdefault(key, value)
+    return True
+
 def iso_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -394,6 +417,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--startup-grace-seconds", type=float, default=300.0)
     parser.add_argument("--output-dir", type=Path, default=Path("artifacts/stage_e/live"))
     parser.add_argument("--state", type=Path, default=Path("artifacts/stage_e/live_state.json"))
+    parser.add_argument("--env-file", type=Path, default=Path(".env"),
+                        help="Optional project .env file for Telegram credentials.")
     parser.add_argument("--send-telegram", action="store_true", help="Send results using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID_SER")
     parser.add_argument("--once", action="store_true", help="Refresh once, process current cache, and exit")
     return parser
@@ -406,6 +431,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("refresh-seconds/lookback-hours must be positive and settle-seconds non-negative")
     if args.update_timeout_seconds < 0 or args.startup_grace_seconds < 0:
         parser.error("update-timeout-seconds/startup-grace-seconds cannot be negative")
+
+    env_file = args.env_file.resolve()
+    if load_env_file(env_file):
+        LOG.info("Loaded local environment settings from %s", env_file)
 
     model_path = args.model.resolve()
     model = load_model(model_path)
