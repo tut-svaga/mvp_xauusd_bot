@@ -1049,21 +1049,40 @@ def load_state(path: Path) -> dict[str, Any]:
 
 def send_telegram(message: str) -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.getenv("TELEGRAM_CHAT_ID_SER", "").strip()
-    if not token or not chat_id:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID_SER must be set.")
+    chat_ids = list(dict.fromkeys(
+        chat_id
+        for chat_id in (
+            os.getenv("TELEGRAM_CHAT_ID_SER", "").strip(),
+            os.getenv("TELEGRAM_CHAT_ID_SECOND", "").strip(),
+        )
+        if chat_id
+    ))
+    if not token or not chat_ids:
+        raise RuntimeError(
+            "TELEGRAM_BOT_TOKEN and at least one of TELEGRAM_CHAT_ID_SER / "
+            "TELEGRAM_CHAT_ID_SECOND must be set."
+        )
+
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    body = urlencode({
-        "chat_id": chat_id,
-        "text": message,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": "true",
-    }).encode("utf-8")
-    request = Request(url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with urlopen(request, timeout=15) as response:
-        result = json.loads(response.read().decode("utf-8"))
-    if not result.get("ok"):
-        raise RuntimeError(f"Telegram send failed: {result}")
+    failures = []
+    for chat_id in chat_ids:
+        body = urlencode({
+            "chat_id": chat_id,
+            "text": message,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": "true",
+        }).encode("utf-8")
+        request = Request(url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            with urlopen(request, timeout=15) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            if not result.get("ok"):
+                raise RuntimeError(f"Telegram API returned: {result}")
+        except Exception as exc:
+            failures.append(f"{chat_id}: {exc}")
+
+    if failures:
+        raise RuntimeError("Telegram send failed for recipient(s): " + "; ".join(failures))
 
 
 def watch_cache(
