@@ -230,8 +230,16 @@ def process_cache(
         signature = __import__("hashlib").sha256(
             json.dumps(records, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
-        previous_signature = state["processed"].get(minute_key)
-        if previous_signature == signature:
+        processed_entry = state["processed"].get(minute_key)
+        previous_signature = (
+            processed_entry.get("signature") if isinstance(processed_entry, dict)
+            else processed_entry
+        )
+        telegram_already_sent = (
+            bool(processed_entry.get("telegram_sent")) if isinstance(processed_entry, dict)
+            else False
+        )
+        if previous_signature == signature and (not send or telegram_already_sent):
             continue
 
         # On first start, mark older releases as seen, but keep a short catch-up
@@ -241,7 +249,7 @@ def process_cache(
             previous_signature is None
             and release_epoch < float(state["started_epoch"]) - startup_grace_seconds
         ):
-            state["processed"][minute_key] = signature
+            state["processed"][minute_key] = {"signature": signature, "telegram_sent": True, "ignored_at_start": True}
             state["pending"].pop(minute_key, None)
             continue
 
@@ -300,7 +308,7 @@ def process_cache(
                 latest_json,
             )
 
-        state["processed"][minute_key] = signature
+        state["processed"][minute_key] = {"signature": signature, "telegram_sent": bool(send)}
         state["pending"].pop(minute_key, None)
         atomic_write_json(state_path, state)
         emitted += 1
