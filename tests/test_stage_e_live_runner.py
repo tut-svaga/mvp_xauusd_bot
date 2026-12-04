@@ -8,7 +8,7 @@ from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from stage_e_live_runner import process_cache
+from stage_e_live_runner import inspect_profile, process_cache
 
 UTC = timezone.utc
 
@@ -83,6 +83,19 @@ class LiveRunnerTests(unittest.TestCase):
             writer = csv.writer(stream)
             writer.writerow(headers)
             writer.writerow(row)
+
+
+    def test_profile_check_reports_eligibility_and_weights(self):
+        result = inspect_profile(make_model(), "GBP", "Construction PMI")
+        self.assertTrue(result["matched"])
+        self.assertEqual(result["currency"], "GBP")
+        self.assertTrue(result["horizons"]["5"]["eligible_for_weight"])
+        self.assertEqual(result["horizons"]["5"]["weight_pct"], None)
+
+    def test_profile_check_flags_unknown_currency_event(self):
+        result = inspect_profile(make_model(), "GBP", "Services PMI")
+        self.assertFalse(result["matched"])
+        self.assertEqual(result["same_currency_profiles"][0]["event"], "Construction PMI")
 
     def test_first_actual_creates_local_prediction_and_repeat_is_suppressed(self):
         with tempfile.TemporaryDirectory() as temporary:
