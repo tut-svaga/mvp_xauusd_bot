@@ -39,7 +39,8 @@ LOG = logging.getLogger("tradingview_live_update")
 BASE_FIELDS = [
     "DateTime", "Currency", "Impact", "Event", "Actual", "Forecast", "Previous",
     "Provider", "ProviderEventID", "ProviderTitle", "MatchScore", "MatchStatus",
-    "Unit", "Country", "ActualSource", "ForecastSource", "PreviousSource",
+    "Unit", "Country", "ReportID", "SourceFile", "FFEvent",
+    "ActualSource", "ForecastSource", "PreviousSource",
     "FFScheduleMatch", "FirstDetectedUTC", "LastDetectedUTC",
 ]
 OBS_FIELDS = [
@@ -103,22 +104,35 @@ def normalized_profile_name(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "", clean(value).casefold())
 
 
-def load_trained_keys(model_path: Path) -> set[tuple[str, str]]:
+def load_trained_profiles(model_path: Path) -> dict[tuple[str, str], dict[str, str]]:
     if not model_path.is_file():
         raise FileNotFoundError(f"Stage E model not found: {model_path}")
     model = json.loads(model_path.read_text(encoding="utf-8"))
     if model.get("model_type") != "stage_e_all_report_weighted_historical_xauusd":
         raise ValueError(f"Not a Stage E all-report model: {model_path}")
-    candidates: dict[tuple[str, str], set[str]] = {}
+    candidates: dict[tuple[str, str], list[dict[str, str]]] = {}
     for report_id, profile in model.get("reports", {}).items():
         currency = clean(profile.get("currency")).upper()
         names = profile.get("event_names") or [profile.get("report", "")]
         for name in names:
             key = (currency, normalized_profile_name(name))
             if currency and key[1]:
-                candidates.setdefault(key, set()).add(clean(report_id))
+                candidates.setdefault(key, []).append({
+                    "currency": currency,
+                    "report_id": clean(report_id),
+                    "source_file": clean(profile.get("source_file")).replace("\\", "/"),
+                    "report": clean(profile.get("report")) or clean(name),
+                })
     # Match Stage E build_lookup: ambiguous currency/name aliases are excluded.
-    return {key for key, report_ids in candidates.items() if len(report_ids) == 1}
+    return {
+        key: values[0]
+        for key, values in candidates.items()
+        if len({value["report_id"] for value in values}) == 1
+    }
+
+
+def load_trained_keys(model_path: Path) -> set[tuple[str, str]]:
+    return set(load_trained_profiles(model_path))
 
 
 def fetch_rows(
@@ -130,7 +144,7 @@ def fetch_rows(
     model_path: Path,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     catalog, rows_by_key, ff_count = read_ff_cache(ff_cache)
-    trained_lookup = load_trained_keys(model_path)
+    trained_lookup = load_trained_profiles(model_path)
     catalog = [
         item for item in catalog
         if (item["currency"], normalized_profile_name(item["ff_event"])) in trained_lookup
@@ -189,6 +203,9 @@ def fetch_rows(
             "MatchStatus": match_status,
             "Unit": clean(tv.get("unit")),
             "Country": clean(tv.get("country")),
+            "ReportID": trained_lookup[(currency, normalized_profile_name(item["ff_event"]))]["report_id"],
+            "SourceFile": trained_lookup[(currency, normalized_profile_name(item["ff_event"]))]["source_file"],
+            "FFEvent": item["ff_event"],
             "ActualSource": "TradingView" if tv_actual else ("Forex Factory" if ff_actual else ""),
             "ForecastSource": "Forex Factory" if ff_forecast else ("TradingView" if tv_forecast else ""),
             "PreviousSource": "Forex Factory" if ff_previous else ("TradingView" if tv_previous else ""),
