@@ -300,8 +300,10 @@ def build_outputs(
 
     unified_fields = [
         "currency", "ff_event", "tv_title", "tv_id", "scheduled_utc",
-        "actual", "forecast", "previous", "impact", "unit", "country",
-        "match_score", "match_status", "schedule_match", "ff_datetime_utc",
+        "actual", "forecast", "previous", "actual_source", "forecast_source",
+        "previous_source", "tv_actual", "tv_forecast", "tv_previous",
+        "impact", "unit", "country", "match_score", "match_status",
+        "schedule_match", "ff_datetime_utc",
         "ff_impact", "ff_actual", "ff_forecast", "ff_previous",
         "ff_datetime_delta_minutes", "ff_source", "tv_source",
     ]
@@ -325,9 +327,12 @@ def build_outputs(
             "tv_title": title,
             "tv_id": clean(tv.get("id")),
             "scheduled_utc": clean(tv.get("date")),
-            "actual": clean(tv.get("actual")),
-            "forecast": clean(tv.get("forecast")),
-            "previous": clean(tv.get("previous")),
+            "actual": "",
+            "forecast": "",
+            "previous": "",
+            "tv_actual": clean(tv.get("actual")),
+            "tv_forecast": clean(tv.get("forecast")),
+            "tv_previous": clean(tv.get("previous")),
             "impact": clean(tv.get("impact")),
             "unit": clean(tv.get("unit")),
             "country": clean(tv.get("country")),
@@ -338,6 +343,23 @@ def build_outputs(
         row.update(ff_schedule_match(
             currency, item["ff_event"], parsed_tv_date, rows_by_key, schedule_window_minutes
         ))
+        # One canonical record: TV wins for Actual; FF remains the primary
+        # schedule source for Forecast/Previous when a same-time row exists.
+        row["actual"] = row["tv_actual"] or clean(row.get("ff_actual"))
+        row["forecast"] = clean(row.get("ff_forecast")) or row["tv_forecast"]
+        row["previous"] = clean(row.get("ff_previous")) or row["tv_previous"]
+        row["actual_source"] = (
+            "TradingView" if row["tv_actual"] else
+            ("Forex Factory" if row.get("ff_actual") else "")
+        )
+        row["forecast_source"] = (
+            "Forex Factory" if row.get("ff_forecast") else
+            ("TradingView" if row["tv_forecast"] else "")
+        )
+        row["previous_source"] = (
+            "Forex Factory" if row.get("ff_previous") else
+            ("TradingView" if row["tv_previous"] else "")
+        )
         if status == "high_confidence":
             high_count += 1
             unified.append(row)
@@ -423,8 +445,10 @@ def main() -> int:
     summary_path = out / "bridge_summary.json"
     update_fields = [
         "detected_at_utc", "currency", "ff_event", "tv_title", "tv_id",
-        "scheduled_utc", "actual", "forecast", "previous", "impact", "unit",
-        "country", "match_score", "match_status", "schedule_match",
+        "scheduled_utc", "actual", "forecast", "previous", "actual_source",
+        "forecast_source", "previous_source", "tv_actual", "tv_forecast",
+        "tv_previous", "impact", "unit", "country", "match_score",
+        "match_status", "schedule_match",
         "ff_datetime_utc", "ff_impact", "ff_actual", "ff_forecast",
         "ff_previous", "ff_datetime_delta_minutes", "ff_source", "tv_source",
     ]
