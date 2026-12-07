@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
+import re
 from datetime import datetime, timedelta
 from html import unescape
 from html.parser import HTMLParser
@@ -99,7 +101,130 @@ class _CalendarTableParser(HTMLParser):
             self.current_cell = None
 
 
+def _extract_calendar_component_events(html: str) -> list[dict]:
+    """Read the complete weekly event payload embedded by Forex Factory.
+
+    The visible HTML table may contain only the currently rendered rows, while
+    calendarComponentStates carries the complete week. The payload is JSON
+    inside a small JavaScript assignment (the property name 'days' is unquoted).
+    """
+    collected: list[dict] = []
+    seen_ids: set[str] = set()
+
+    for state_match in re.finditer(
+        r"window\\.calendarComponentStates\\[\\d+\\]\\s*=\\s*\\{",
+        html,
+    ):
+        days_match = re.search(r"\\bdays\\s*:\\s*\\[", html[state_match.end():])
+        if not days_match:
+            continue
+        array_start = state_match.end() + days_match.end() - 1
+
+        # Find the closing bracket while respecting quoted strings and escapes.
+        depth = 0
+        in_string = False
+        escaped = False
+        array_end = None
+        for index in range(array_start, len(html)):
+            char = html[index]
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char == "[":
+                depth += 1
+            elif char == "]":
+                depth -= 1
+                if depth == 0:
+                    array_end = index + 1
+                    break
+        if array_end is None:
+            continue
+
+        try:
+            days = json.loads(html[array_start:array_end])
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(days, list):
+            continue
+
+        for day in days:
+            if not isinstance(day, dict):
+                continue
+            day_label = normalize_text(re.sub(r"<[^>]+>", " ", str(day.get("date", ""))))
+            for item in day.get("events", []) or []:
+                if not isinstance(item, dict):
+                    continue
+                event_id = str(item.get("id", "")).strip()
+                if event_id and event_id in seen_ids:
+                    continue
+                if event_id:
+                    seen_ids.add(event_id)
+                event_date = normalize_text(str(item.get("date", "")))
+                if not event_date:
+                    event_date = day_label
+                time_label = normalize_text(str(item.get("timeLabel", "")))
+                exact_clock = bool(
+                    re.fullmatch(r"\\d{1,2}:\\d{2}\\s*(?:am|pm)", time_label, re.I)
+                    and not item.get("timeMasked", False)
+                )
+                event_name = normalize_text(str(item.get("name", "")))
+                currency = normalize_text(str(item.get("currency", ""))).upper()
+                if not event_date or not event_name or not currency:
+                    continue
+                detail_path = str(item.get("soloUrl") or item.get("url") or "")
+                collected.append({
+                    "date": event_date,
+                    "time": time_label,
+                    "source_time": time_label,
+                    "source_time_origin": "cell" if exact_clock else "",
+                    "currency": currency,
+                    "impact": str(item.get("impactName") or item.get("impactTitle") or ""),
+                    "event": event_name,
+                    "actual": str(item.get("actual", "") or ""),
+                    "forecast": str(item.get("forecast", "") or ""),
+                    "previous": str(item.get("previous", "") or ""),
+                    "detail_url": detail_path,
+                    "source_url": "",
+                    "source": "forexfactory-html",
+                })
+
+        if collected:
+            # The desktop/mobile component states can contain the same week.
+            # Deduplication by event ID above preserves one canonical copy.
+            break
+
+    return collected
+
+
+def _calendar_timezone(html: str, fallback: str) -> str:
+    match = re.search(
+        r"\\btimezone_name\\s*:\\s*['\\\"]([^'\\\"]+)['\\\"]",
+        html,
+    )
+    return match.group(1).strip() if match else fallback
+
+
 def parse_calendar_html(html: str, base_url: str, fallback_date: datetime, tzname: str) -> list[dict]:
+    page_timezone = _calendar_timezone(html, tzname)
+    state_events = _extract_calendar_component_events(html)
+    if state_events:
+        from dateutil.tz import gettz
+
+        page_tz = gettz(page_timezone)
+        parse_tz = page_timezone if page_tz is not None else tzname
+        for event in state_events:
+            if event.get("detail_url"):
+                event["detail_url"] = urljoin(base_url, event["detail_url"])
+            event["source_url"] = base_url
+        return normalize_events(state_events, parse_tz, default_source="forexfactory-html")
+
     parser = _CalendarTableParser()
     parser.feed(html)
     events = []
