@@ -27,6 +27,8 @@ from tradingview_ff_numeric_bridge import (
     CURRENCIES,
     best_catalog_match,
     clean,
+    ff_schedule_match,
+    parse_datetime,
     read_ff_cache,
 )
 
@@ -35,12 +37,13 @@ LOG = logging.getLogger("tradingview_live_update")
 BASE_FIELDS = [
     "DateTime", "Currency", "Impact", "Event", "Actual", "Forecast", "Previous",
     "Provider", "ProviderEventID", "ProviderTitle", "MatchScore", "MatchStatus",
-    "Unit", "Country", "FirstDetectedUTC", "LastDetectedUTC",
+    "Unit", "Country", "ActualSource", "ForecastSource", "PreviousSource",
+    "FFScheduleMatch", "FirstDetectedUTC", "LastDetectedUTC",
 ]
 OBS_FIELDS = [
     "DetectedAtUTC", "ScheduledUTC", "Currency", "Event", "ProviderEventID",
     "ProviderTitle", "Actual", "Forecast", "Previous", "ChangedFields",
-    "Provider", "MatchScore",
+    "Provider", "MatchScore", "ActualSource", "ForecastSource", "PreviousSource",
 ]
 
 
@@ -97,7 +100,7 @@ def fetch_rows(
     timeout: float,
     schedule_window_minutes: int,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    catalog, _, ff_count = read_ff_cache(ff_cache)
+    catalog, rows_by_key, ff_count = read_ff_cache(ff_cache)
     by_currency: dict[str, list[dict[str, Any]]] = {}
     for item in catalog:
         by_currency.setdefault(item["currency"], []).append(item)
@@ -123,14 +126,24 @@ def fetch_rows(
         stamp = clean(tv.get("date"))
         if not stamp:
             continue
+        ff_values = ff_schedule_match(
+            currency, item["ff_event"], parse_datetime(stamp),
+            rows_by_key, schedule_window_minutes,
+        )
+        tv_actual = clean(tv.get("actual"))
+        tv_forecast = clean(tv.get("forecast"))
+        tv_previous = clean(tv.get("previous"))
+        ff_actual = clean(ff_values.get("ff_actual"))
+        ff_forecast = clean(ff_values.get("ff_forecast"))
+        ff_previous = clean(ff_values.get("ff_previous"))
         row = {
             "DateTime": stamp,
             "Currency": currency,
             "Impact": clean(tv.get("impact")),
             "Event": item["ff_event"],
-            "Actual": clean(tv.get("actual")),
-            "Forecast": clean(tv.get("forecast")),
-            "Previous": clean(tv.get("previous")),
+            "Actual": tv_actual or ff_actual,
+            "Forecast": ff_forecast or tv_forecast,
+            "Previous": ff_previous or tv_previous,
             "Provider": "TradingView",
             "ProviderEventID": clean(tv.get("id")),
             "ProviderTitle": title,
@@ -138,6 +151,10 @@ def fetch_rows(
             "MatchStatus": match_status,
             "Unit": clean(tv.get("unit")),
             "Country": clean(tv.get("country")),
+            "ActualSource": "TradingView" if tv_actual else ("Forex Factory" if ff_actual else ""),
+            "ForecastSource": "Forex Factory" if ff_forecast else ("TradingView" if tv_forecast else ""),
+            "PreviousSource": "Forex Factory" if ff_previous else ("TradingView" if tv_previous else ""),
+            "FFScheduleMatch": clean(ff_values.get("schedule_match")),
             "FirstDetectedUTC": detected,
             "LastDetectedUTC": detected,
         }
@@ -212,6 +229,9 @@ def merge_and_persist(
                 "ChangedFields": ",".join(changed),
                 "Provider": clean(row.get("Provider")),
                 "MatchScore": clean(row.get("MatchScore")),
+                "ActualSource": clean(row.get("ActualSource")),
+                "ForecastSource": clean(row.get("ForecastSource")),
+                "PreviousSource": clean(row.get("PreviousSource")),
             })
 
     rows = sorted(
@@ -272,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
             "ff_mapping_cache": str(ff_cache),
             **meta,
             **persisted,
-            "note": "Only high-confidence title matches are admitted. Values remain raw strings. Observation timestamps record local detection, not provider publication time.",
+            "note": "Only high-confidence title matches are admitted. TradingView supplies Actual first; a same-event Forex Factory row within the configured time window may fill missing Actual and supplies Forecast/Previous first. Values remain raw strings. Observation timestamps record local detection, not provider publication time.",
         }
         summary_path = (args.summary or cache.with_name("tradingview_live_update_summary.json")).resolve()
         summary_path.parent.mkdir(parents=True, exist_ok=True)
