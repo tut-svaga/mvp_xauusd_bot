@@ -46,7 +46,8 @@ BASE_FIELDS = [
 OBS_FIELDS = [
     "DetectedAtUTC", "ScheduledUTC", "Currency", "Event", "ProviderEventID",
     "ProviderTitle", "Actual", "Forecast", "Previous", "ChangedFields",
-    "Provider", "MatchScore", "ActualSource", "ForecastSource", "PreviousSource",
+    "Provider", "MatchScore", "ReportID", "SourceFile", "FFEvent",
+    "ActualSource", "ForecastSource", "PreviousSource",
 ]
 
 
@@ -285,6 +286,9 @@ def merge_and_persist(
                 "ChangedFields": ",".join(changed),
                 "Provider": clean(row.get("Provider")),
                 "MatchScore": clean(row.get("MatchScore")),
+                "ReportID": clean(row.get("ReportID")),
+                "SourceFile": clean(row.get("SourceFile")),
+                "FFEvent": clean(row.get("FFEvent")),
                 "ActualSource": clean(row.get("ActualSource")),
                 "ForecastSource": clean(row.get("ForecastSource")),
                 "PreviousSource": clean(row.get("PreviousSource")),
