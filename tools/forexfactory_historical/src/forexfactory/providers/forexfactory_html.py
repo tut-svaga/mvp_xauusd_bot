@@ -112,10 +112,10 @@ def _extract_calendar_component_events(html: str) -> list[dict]:
     seen_ids: set[str] = set()
 
     for state_match in re.finditer(
-        r"window\\.calendarComponentStates\\[\\d+\\]\\s*=\\s*\\{",
+        r"window\.calendarComponentStates\[\d+\]\s*=\s*\{",
         html,
     ):
-        days_match = re.search(r"\\bdays\\s*:\\s*\\[", html[state_match.end():])
+        days_match = re.search(r"\bdays\s*:\s*\[", html[state_match.end():])
         if not days_match:
             continue
         array_start = state_match.end() + days_match.end() - 1
@@ -130,7 +130,7 @@ def _extract_calendar_component_events(html: str) -> list[dict]:
             if in_string:
                 if escaped:
                     escaped = False
-                elif char == "\\\\":
+                elif char == "\\":
                     escaped = True
                 elif char == '"':
                     in_string = False
@@ -171,7 +171,7 @@ def _extract_calendar_component_events(html: str) -> list[dict]:
                     event_date = day_label
                 time_label = normalize_text(str(item.get("timeLabel", "")))
                 exact_clock = bool(
-                    re.fullmatch(r"\\d{1,2}:\\d{2}\\s*(?:am|pm)", time_label, re.I)
+                    re.fullmatch(r"\d{1,2}:\d{2}\s*(?:am|pm)", time_label, re.I)
                     and not item.get("timeMasked", False)
                 )
                 event_name = normalize_text(str(item.get("name", "")))
@@ -205,7 +205,7 @@ def _extract_calendar_component_events(html: str) -> list[dict]:
 
 def _calendar_timezone(html: str, fallback: str) -> str:
     match = re.search(
-        r"\\btimezone_name\\s*:\\s*['\\\"]([^'\\\"]+)['\\\"]",
+        r"\btimezone_name\s*:\s*['\\"]([^'\\"]+)['\\"]",
         html,
     )
     return match.group(1).strip() if match else fallback
