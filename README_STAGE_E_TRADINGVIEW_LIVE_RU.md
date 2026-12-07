@@ -17,7 +17,7 @@ The signal for a release is generated before its own post-release XAUUSD reactio
 ## Value sources and matching
 
 - **Actual:** TradingView only. A Forex Factory Actual value is not substituted when TradingView has not published Actual.
-- **Forecast / Previous:** the latest imported Forex Factory HTML snapshot, matched by currency + report + scheduled time (default tolerance: five minutes); TradingView is the fallback when the HTML cache has no value.
+- **Forecast / Previous:** only the latest imported Forex Factory HTML snapshot, matched by currency + report + scheduled time (default tolerance: five minutes). If the HTML row or value is missing, the field stays empty and the release is not scored without Forecast.
 - The cache retains the selected values, field-level source labels, title match score, match status and schedule-match status.
 - The live adapter reads `data/forex_factory_cache.csv`; the new saved-HTML importer updates that cache without deleting older rows.
 - Ambiguous / weak title matches are excluded from live prediction and from the Stage E reaction archive.
@@ -55,7 +55,7 @@ The runner detects a changed file and calls `refresh_forexfactory_saved_html.py`
 - refreshes non-empty values on a matching event but does not erase a cached value when the new page cell is blank;
 - records the HTML SHA-256 and import summary in `data/forexfactory_html_import_state.json`, so an unchanged file is not parsed repeatedly.
 
-After import, the existing 10-second TradingView updater reads the refreshed CSV. It uses the HTML-derived Forecast / Previous for the matching event and date/time, while Actual must come from TradingView. If the saved page is incomplete, blocked, or not parseable, the importer reports an error and the live loop continues with the last valid CSV cache.
+After import, the existing 10-second TradingView updater reads the refreshed CSV. It uses HTML-derived Forecast / Previous for the matching event and date/time, while Actual must come from TradingView. TradingView values are not substituted for missing Forecast / Previous. If the saved page is incomplete, blocked, or not parseable, the importer reports an error and the live loop continues with the last valid CSV cache.
 
 **Weekly operator action:** replace `data/forexfactory_calendar_saved.htm` with the new week's saved HTML. No separate manual CSV generation command is needed. The runner must be restarted only if it is not already running; while running, it detects a changed file automatically.
 
