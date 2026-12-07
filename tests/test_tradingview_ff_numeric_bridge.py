@@ -159,8 +159,27 @@ class DurableLiveArchiveTests(unittest.TestCase):
             self.assertEqual(archived[0]["Actual"], "3.8%")
             self.assertEqual(archived[0]["Forecast"], "3.7%")
             self.assertEqual(len(logged), 2)
-            self.assertEqual(logged[0]["ChangedFields"], "Forecast,Previous")
+            self.assertEqual(logged[0]["ChangedFields"], "DateTime,Forecast,Previous")
             self.assertEqual(logged[1]["ChangedFields"], "Actual")
+
+
+    def test_recurring_provider_id_does_not_overwrite_a_later_release(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache = root / "cache.csv"
+            archive = root / "archive.csv"
+            observations = root / "observations.csv"
+            rows = []
+            for day, actual in (("2026-12-10", "3.7%"), ("2027-01-10", "3.8%")):
+                rows.append({
+                    "DateTime": day + "T13:30:00+00:00",
+                    "Currency": "USD", "Event": "CPI y/y", "Actual": actual,
+                    "Forecast": "3.6%", "Previous": "3.5%",
+                    "Provider": "TradingView", "ProviderEventID": "recurring-cpi-id",
+                    "LastDetectedUTC": day + "T13:30:02+00:00",
+                })
+            result = merge_and_persist(rows, cache, archive, observations)
+            self.assertEqual(result["archive_events"], 2)
 
 
 if __name__ == "__main__":
