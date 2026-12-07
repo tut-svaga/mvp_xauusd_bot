@@ -401,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     LOG.info(
         "Live history: archive=%d, new_or_revised=%d (revised=%d), pending_windows=%d, training_rows=%d, model_rebuilt=%s",
-        len(read_csv_rows(live_reactions_path)), processed, pending,
+        len(read_csv_rows(live_reactions_path)), processed, revised, pending,
         merged_info["merged_rows"], rebuilt,
     )
     return 0
