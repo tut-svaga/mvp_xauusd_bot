@@ -24,7 +24,7 @@ class SavedHtmlProvider:
         # Forex Factory pages commonly declare windows-1252. Respect the page
         # charset instead of decoding every saved page as UTF-8.
         charset_match = re.search(
-            rb"charset\s*=\s*['\\"]?([a-zA-Z0-9._-]+)",
+            rb"""charset\s*=\s*['"]?([a-zA-Z0-9._-]+)""",
             raw[:8192],
             re.I,
         )
