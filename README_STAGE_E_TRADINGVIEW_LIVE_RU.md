@@ -1,6 +1,6 @@
 # Stage E Live — TradingView, durable history and Telegram
 
-This branch connects the TradingView economic calendar to the existing Stage E model and Telegram sender. The original Forex Factory cache remains read-only and is used as a report-name / historical-series registry and as a same-time fallback for missing calendar values.
+This branch connects the TradingView economic calendar to the existing Stage E model and Telegram sender. A user-saved weekly Forex Factory calendar HTML file is imported locally into the persistent CSV cache. TradingView supplies Actual; the refreshed Forex Factory CSV supplies Forecast / Previous first, with TradingView as fallback.
 
 ## End-to-end operation
 
@@ -16,10 +16,10 @@ The signal for a release is generated before its own post-release XAUUSD reactio
 
 ## Value sources and matching
 
-- **Actual:** TradingView first; a same-currency, same-report Forex Factory row scheduled within five minutes is a fallback.
-- **Forecast / Previous:** same-event Forex Factory values first; TradingView is the fallback.
+- **Actual:** TradingView only. A Forex Factory Actual value is not substituted when TradingView has not published Actual.
+- **Forecast / Previous:** the latest imported Forex Factory HTML snapshot, matched by currency + report + scheduled time (default tolerance: five minutes); TradingView is the fallback when the HTML cache has no value.
 - The cache retains the selected values, field-level source labels, title match score, match status and schedule-match status.
-- The bridge reads `data/forex_factory_cache.csv` but never modifies it.
+- The live adapter reads `data/forex_factory_cache.csv`; the new saved-HTML importer updates that cache without deleting older rows.
 - Ambiguous / weak title matches are excluded from live prediction and from the Stage E reaction archive.
 - A report is eligible only when it has a corresponding currency-specific profile in the existing Stage E model. The code does not pretend to forecast untrained report series.
 
@@ -39,6 +39,31 @@ The signal for a release is generated before its own post-release XAUUSD reactio
 | `artifacts/stage_e/live_history/live_history_state.json` | Last rebuild time and pending-rebuild state |
 
 The raw event archive and observation log are separate from the calculated reaction archive. A later correction to Actual / Forecast updates the corresponding training row without creating a duplicate row for the same release. Each first observation and each value revision is separately retained in the append-only observation log.
+
+## Weekly Forex Factory HTML input
+
+The live runner watches this fixed file:
+
+`data/forexfactory_calendar_saved.htm`
+
+Once per week, save the fully loaded Forex Factory calendar page as HTML and replace that file. Set the Forex Factory calendar display timezone to **Europe/Chisinau** before saving it, because the parser interprets the displayed clock times in the configured `--timezone`. Save the page only after the calendar rows have loaded; the file must contain Forex Factory `calendar__row` markup, not only a security-verification page or an empty JavaScript shell.
+
+The runner detects a changed file and calls `refresh_forexfactory_saved_html.py`. The importer:
+- parses the calendar rows from the local HTML file (no live Forex Factory request);
+- extracts currency, event name, impact, date/time, Actual, Forecast and Previous;
+- merges those events into `data/forex_factory_cache.csv`, preserving older rows;
+- refreshes non-empty values on a matching event but does not erase a cached value when the new page cell is blank;
+- records the HTML SHA-256 and import summary in `data/forexfactory_html_import_state.json`, so an unchanged file is not parsed repeatedly.
+
+After import, the existing 10-second TradingView updater reads the refreshed CSV. It uses the HTML-derived Forecast / Previous for the matching event and date/time, while Actual must come from TradingView. If the saved page is incomplete, blocked, or not parseable, the importer reports an error and the live loop continues with the last valid CSV cache.
+
+**Weekly operator action:** replace `data/forexfactory_calendar_saved.htm` with the new week's saved HTML. No separate manual CSV generation command is needed. The runner must be restarted only if it is not already running; while running, it detects a changed file automatically.
+
+One-off forced re-import for diagnostics:
+
+```powershell
+py -3 refresh_forexfactory_saved_html.py --html data\forexfactory_calendar_saved.htm --cache data\forex_factory_cache.csv --timezone Europe/Chisinau --force
+```
 
 ## Install / update
 
