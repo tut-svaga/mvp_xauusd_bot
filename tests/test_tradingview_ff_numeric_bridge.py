@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tradingview_live_update import merge_and_persist
+
 from tradingview_ff_numeric_bridge import (
     best_catalog_match,
     excluded_event,
@@ -101,6 +103,64 @@ class ForexFactoryCatalogTests(unittest.TestCase):
         self.assertNotIn(("USD", "FOMC Meeting"), keys)
         self.assertNotIn(("USD", "Unpriced Event"), keys)
         self.assertEqual(len(rows_by_key[("USD", "CPI y/y")]), 1)
+
+
+class DurableLiveArchiveTests(unittest.TestCase):
+    def test_event_is_upserted_and_value_revisions_are_append_only(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            cache = root / "tradingview_live_cache.csv"
+            archive = root / "release_archive.csv"
+            observations = root / "observation_log.csv"
+            first = {
+                "DateTime": "2026-12-10T13:30:00+00:00",
+                "Currency": "USD",
+                "Impact": "High",
+                "Event": "CPI y/y",
+                "Actual": "",
+                "Forecast": "3.7%",
+                "Previous": "3.7%",
+                "Provider": "TradingView",
+                "ProviderEventID": "tv-123",
+                "ProviderTitle": "CPI YoY",
+                "MatchScore": "1.0000",
+                "MatchStatus": "high_confidence",
+                "Unit": "%",
+                "Country": "US",
+                "ActualSource": "",
+                "ForecastSource": "TradingView",
+                "PreviousSource": "TradingView",
+                "FFScheduleMatch": "matched",
+                "FirstDetectedUTC": "2026-12-07T11:00:00+00:00",
+                "LastDetectedUTC": "2026-12-07T11:00:00+00:00",
+            }
+            first_result = merge_and_persist([first], cache, archive, observations)
+            self.assertEqual(first_result["inserted_events"], 1)
+            self.assertEqual(first_result["new_observation_rows"], 1)
+
+            released = dict(first)
+            released.update({
+                "Actual": "3.8%",
+                "ActualSource": "TradingView",
+                "LastDetectedUTC": "2026-12-10T13:30:04+00:00",
+            })
+            second_result = merge_and_persist([released], cache, archive, observations)
+            self.assertEqual(second_result["revised_events"], 1)
+            self.assertEqual(second_result["archive_events"], 1)
+            self.assertEqual(second_result["new_observation_rows"], 1)
+
+            import csv
+            with archive.open("r", newline="", encoding="utf-8-sig") as handle:
+                archived = list(csv.DictReader(handle))
+            with observations.open("r", newline="", encoding="utf-8-sig") as handle:
+                logged = list(csv.DictReader(handle))
+
+            self.assertEqual(len(archived), 1)
+            self.assertEqual(archived[0]["Actual"], "3.8%")
+            self.assertEqual(archived[0]["Forecast"], "3.7%")
+            self.assertEqual(len(logged), 2)
+            self.assertEqual(logged[0]["ChangedFields"], "Forecast,Previous")
+            self.assertEqual(logged[1]["ChangedFields"], "Actual")
 
 
 if __name__ == "__main__":
