@@ -159,7 +159,7 @@ class DurableLiveArchiveTests(unittest.TestCase):
             self.assertEqual(archived[0]["Actual"], "3.8%")
             self.assertEqual(archived[0]["Forecast"], "3.7%")
             self.assertEqual(len(logged), 2)
-            self.assertEqual(logged[0]["ChangedFields"], "DateTime,Forecast,Previous")
+            self.assertEqual(logged[0]["ChangedFields"], "Forecast,Previous")
             self.assertEqual(logged[1]["ChangedFields"], "Actual")
 
 
