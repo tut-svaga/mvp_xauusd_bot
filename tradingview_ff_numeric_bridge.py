@@ -34,7 +34,7 @@ NUMERIC_RE = re.compile(
 # are deliberately NOT excluded: their yield/bid-cover results are numeric.
 NON_NUMERIC_EVENT_RE = re.compile(
     r"\b(speaks?|speech|testimony|press conference|meeting|minutes|statement|"
-    r"holiday|conference call|rate decision)\b",
+    r"holiday|conference call)\b",
     re.IGNORECASE,
 )
 QUALIFIERS = {
@@ -220,7 +220,7 @@ def best_catalog_match(tv: dict[str, Any], catalog_by_currency: dict[str, list[d
     best_score, best_item = scored[0]
     second_score = scored[1][0] if len(scored) > 1 else 0.0
     exact = normalize_title(best_item["ff_event"]) == normalize_title(title)
-    if best_score >= 0.90 and (exact or best_score - second_score >= 0.04):
+    if best_score >= 0.90 and ((exact and second_score < 0.90) or best_score - second_score >= 0.04):
         status = "high_confidence"
     elif best_score >= 0.76:
         status = "review"
