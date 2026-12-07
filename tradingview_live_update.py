@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""TradingView -> Forex Factory-shaped live cache adapter for Stage E.
+"""TradingView Actual + saved Forex Factory Forecast/Previous adapter for Stage E.
 
 Drop-in replacement for the existing Forex Factory update.py contract:
     python tradingview_live_update.py --cache <csv> --timezone Europe/Chisinau
 
-The adapter reads the FF cache only as a report-name registry. TradingView
-supplies the live calendar values. It never overwrites the original FF cache.
+The adapter reads the user-refreshed FF CSV for report names and same-time
+Forecast/Previous values. TradingView supplies Actual (strictly) and remains the
+fallback for Forecast/Previous when the FF snapshot has no value.
 Each event is upserted into a durable cache/archive, and every value revision
 is appended to an immutable observation log.
 """
@@ -194,7 +195,7 @@ def fetch_rows(
             "Currency": currency,
             "Impact": clean(tv.get("impact")),
             "Event": item["ff_event"],
-            "Actual": tv_actual or ff_actual,
+            "Actual": tv_actual,
             "Forecast": ff_forecast or tv_forecast,
             "Previous": ff_previous or tv_previous,
             "Provider": "TradingView",
@@ -207,7 +208,7 @@ def fetch_rows(
             "ReportID": trained_lookup[(currency, normalized_profile_name(item["ff_event"]))]["report_id"],
             "SourceFile": trained_lookup[(currency, normalized_profile_name(item["ff_event"]))]["source_file"],
             "FFEvent": item["ff_event"],
-            "ActualSource": "TradingView" if tv_actual else ("Forex Factory" if ff_actual else ""),
+            "ActualSource": "TradingView" if tv_actual else "",
             "ForecastSource": "Forex Factory" if ff_forecast else ("TradingView" if tv_forecast else ""),
             "PreviousSource": "Forex Factory" if ff_previous else ("TradingView" if tv_previous else ""),
             "FFScheduleMatch": clean(ff_values.get("schedule_match")),
