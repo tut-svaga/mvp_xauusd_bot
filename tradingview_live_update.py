@@ -86,12 +86,16 @@ def read_rows(path: Path) -> list[dict[str, str]]:
 
 def event_key(row: dict[str, Any]) -> str:
     provider_id = clean(row.get("ProviderEventID"))
+    scheduled = clean(row.get("DateTime"))
+    event_day = scheduled[:10]
     if provider_id:
-        return "|".join((clean(row.get("Currency")).upper(), provider_id))
+        # Provider IDs may identify a recurring report template; include the
+        # scheduled date so monthly releases never overwrite one another.
+        return "|".join((clean(row.get("Currency")).upper(), provider_id, event_day))
     return "|".join((
         clean(row.get("Currency")).upper(),
         clean(row.get("Event")).casefold(),
-        clean(row.get("DateTime")),
+        scheduled,
     ))
 
 
@@ -202,6 +206,7 @@ def merge_and_persist(
     changed_snapshots: list[dict[str, Any]] = []
     inserted = revised = unchanged = 0
     value_fields = ("Actual", "Forecast", "Previous")
+    tracked_fields = ("DateTime", "Actual", "Forecast", "Previous")
 
     for new in incoming:
         key = event_key(new)
@@ -216,7 +221,7 @@ def merge_and_persist(
             for field in BASE_FIELDS:
                 value = clean(new.get(field))
                 if value:
-                    if field in value_fields and value != clean(old.get(field)):
+                    if field in tracked_fields and value != clean(old.get(field)):
                         changed.append(field)
                     merged[field] = value
             merged["FirstDetectedUTC"] = clean(old.get("FirstDetectedUTC")) or clean(new.get("FirstDetectedUTC"))
