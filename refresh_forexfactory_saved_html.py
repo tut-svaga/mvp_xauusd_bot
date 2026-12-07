@@ -84,12 +84,11 @@ def main(argv: list[str] | None = None) -> int:
 
     digest = file_sha256(html_path)
     state = read_state(state_path)
-    if not args.force and state.get("last_attempt_sha256") == digest:
-        status = state.get("last_status", "unknown")
-        if status == "success":
-            print("Forex Factory HTML unchanged; import skipped.")
-        else:
-            print("This exact Forex Factory HTML file previously failed parsing; replace it or rerun with --force.")
+    # Only a successfully imported snapshot is eligible for hash-based skip.
+    # Failed snapshots must be retried after a parser fix without requiring the
+    # user to rename or re-save an otherwise valid HTML file.
+    if not args.force and state.get("last_success_sha256") == digest:
+        print("Forex Factory HTML unchanged; import skipped.")
         return 0
 
     now = datetime.now(timezone_info)
