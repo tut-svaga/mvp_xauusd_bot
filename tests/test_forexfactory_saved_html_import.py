@@ -61,6 +61,7 @@ class SavedForexFactoryHtmlTests(unittest.TestCase):
         <!doctype html><html><head>
           <meta charset="windows-1252">
           <script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>
+          <style>span[data-href="https://www.hcaptcha.com/"] { display: none; }</style>
           <script>window.FF = { timezone_name: 'Europe/Chisinau' };</script>
           <script>
           window.calendarComponentStates[1] = { days: [
