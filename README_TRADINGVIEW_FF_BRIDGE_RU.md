@@ -61,6 +61,11 @@ Everything is written under artifacts/tradingview_ff_bridge/:
 - bridge_summary.json — counts and output paths.
 - actual_state.json — deduplication state for changed Actual values.
 
+The unified CSV has one canonical Actual/Forecast/Previous triplet:
+- Actual: TradingView first; Forex Factory fallback.
+- Forecast and Previous: Forex Factory first when the same event/date is found in the FF cache; TradingView fallback otherwise.
+- actual_source, forecast_source, and previous_source show which provider supplied each canonical value. The original tv_* and ff_* fields are also retained for audit.
+
 Values are preserved as source strings, including composite auction results. No values are converted or recalculated.
 
 ## 5. Matching rules
