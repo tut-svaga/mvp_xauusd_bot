@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     profiles, ambiguous_profiles = load_model_profiles(args.model.resolve())
     events, input_counts = live_events_from_cache(args.live_cache.resolve(), profiles)
     existing_rows = read_csv_rows(live_reactions_path)
-    existing_keys = {reaction_key(row) for row in existing_rows}
+    existing_by_key = {reaction_key(row): row for row in existing_rows}
     state = {}
     if state_path.is_file():
         try:
@@ -270,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
             state = {}
     now = datetime.now(UTC)
     processed = 0
+    revised = 0
     pending = 0
     bid = DailyPriceCache(args.bid_root.resolve(), "BID", args.price_cache_days)
     ask = DailyPriceCache(args.ask_root.resolve(), "ASK", args.price_cache_days)
@@ -277,15 +278,45 @@ def main(argv: list[str] | None = None) -> int:
 
     for event in events:
         key = (event.report_id, event.scheduled_utc.isoformat())
-        if key in existing_keys:
+        old_row = existing_by_key.get(key)
+        incoming_values = (event.actual, event.forecast, event.previous)
+        old_values = (
+            clean(old_row.get("actual")) if old_row else "",
+            clean(old_row.get("forecast")) if old_row else "",
+            clean(old_row.get("previous")) if old_row else "",
+        )
+        if old_row is not None and incoming_values == old_values:
             continue
         if now < event.scheduled_utc + timedelta(minutes=args.quote_warmup_minutes):
             pending += 1
             continue
+
         row, _ = metric_values(event, bid, ask)
-        if row.get("M1_5_cum_return_pct") is None or row.get("M1_15_cum_return_pct") is None:
-            pending += 1
-            continue
+        reaction_ready = (
+            row.get("M1_5_cum_return_pct") is not None
+            and row.get("M1_15_cum_return_pct") is not None
+        )
+        if not reaction_ready:
+            if old_row is None:
+                pending += 1
+                continue
+            # A value revision must not erase an already measured price
+            # reaction merely because the local quote file is temporarily
+            # unavailable. Keep the old reaction metrics and update the
+            # event's realized surprise fields.
+            row = dict(old_row)
+            row.update({
+                "actual": event.actual,
+                "forecast": event.forecast,
+                "previous": event.previous,
+                "actual_numeric": event.actual_num,
+                "forecast_numeric": event.forecast_num,
+                "previous_numeric": event.previous_num,
+                "surprise_actual_minus_forecast": event.surprise,
+                "surprise_sign": event.surprise_sign,
+                "size_level": event.size_level,
+            })
+
         # Stage E's loader consumes source_file + currency + source-time
         # timestamps and the exact M1_5/M1_15 cumulative return columns.
         row["event_id"] = event.event_id
@@ -295,16 +326,14 @@ def main(argv: list[str] | None = None) -> int:
         row["currency"] = event.currency
         row["time_quality"] = "source_datetime_utc"
         new_rows.append(row)
-        existing_keys.add(key)
+        existing_by_key[key] = row
         processed += 1
+        if old_row is not None:
+            revised += 1
 
     if new_rows:
-        combined_live = existing_rows + new_rows
-        by_key: dict[tuple[str, str], dict[str, Any]] = {}
-        for row in combined_live:
-            by_key[reaction_key(row)] = row
         atomic_write_csv(live_reactions_path, sorted(
-            by_key.values(),
+            existing_by_key.values(),
             key=lambda row: (clean(row.get("scheduled_datetime_utc")), clean(row.get("report_id"))),
         ))
 
@@ -362,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
         "pending_model_rebuild": bool(state.get("pending_model_rebuild")),
         "ambiguous_model_profile_names": ambiguous_profiles,
         "input": input_counts,
-        "new_completed_reactions": processed,
+        "new_or_revised_reactions": processed,\n        "revised_reactions": revised,
         "pending_quote_windows": pending,
         "bid_files_loaded": bid.files_loaded,
         "ask_files_loaded": ask.files_loaded,
@@ -371,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     LOG.info(
-        "Live history: archive=%d, new_reactions=%d, pending_windows=%d, training_rows=%d, model_rebuilt=%s",
+        "Live history: archive=%d, new_or_revised=%d (revised=%d), pending_windows=%d, training_rows=%d, model_rebuilt=%s",
         len(read_csv_rows(live_reactions_path)), processed, pending,
         merged_info["merged_rows"], rebuilt,
     )
