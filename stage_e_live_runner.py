@@ -140,6 +140,50 @@ def run_updater(
     return result
 
 
+def run_history_updater(
+    history_script: Path,
+    live_cache: Path,
+    model_path: Path,
+    analysis_dir: Path,
+    bid_root: Path,
+    ask_root: Path,
+    output_dir: Path,
+    model_output_dir: Path,
+    rebuild_interval_hours: float,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    if not history_script.is_file():
+        raise FileNotFoundError(f"Live reaction history script not found: {history_script}")
+    command = [
+        sys.executable, str(history_script),
+        "--live-cache", str(live_cache),
+        "--model", str(model_path),
+        "--analysis-dir", str(analysis_dir),
+        "--bid-root", str(bid_root),
+        "--ask-root", str(ask_root),
+        "--output-dir", str(output_dir),
+        "--model-output-dir", str(model_output_dir),
+        "--rebuild-interval-hours", str(rebuild_interval_hours),
+    ]
+    started = datetime.now(UTC)
+    completed = subprocess.run(
+        command,
+        cwd=history_script.parent,
+        check=False,
+        timeout=timeout_seconds if timeout_seconds > 0 else None,
+    )
+    result = {
+        "command": command,
+        "started_utc": started.isoformat(),
+        "finished_utc": datetime.now(UTC).isoformat(),
+        "return_code": completed.returncode,
+    }
+    if completed.returncode != 0:
+        raise RuntimeError(f"Live reaction history updater exited with code {completed.returncode}")
+    LOG.info("Live XAUUSD reaction history scan completed.")
+    return result
+
+
 def profile_match_status(model: dict[str, Any], records: list[dict[str, Any]]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     lookup = build_lookup(model)
     matched, unmatched = [], []
@@ -419,8 +463,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state", type=Path, default=Path("artifacts/stage_e/live_state.json"))
     parser.add_argument("--env-file", type=Path, default=Path(".env"),
                         help="Optional project .env file for Telegram credentials.")
+    parser.add_argument("--history-script", type=Path, help="Optional incremental reaction-history builder; runs after the current release signal.")
+    parser.add_argument("--history-analysis-dir", type=Path, help="Read-only directory with the original analysis/event_reactions.csv.")
+    parser.add_argument("--bid-root", type=Path, help="XAUUSD BID M1 root.")
+    parser.add_argument("--ask-root", type=Path, help="XAUUSD ASK M1 root.")
+    parser.add_argument("--history-output-dir", type=Path, default=Path("artifacts/stage_e/live_history"))
+    parser.add_argument("--model-rebuild-interval-hours", type=float, default=24.0)
+    parser.add_argument("--history-timeout-seconds", type=float, default=1800.0)
     parser.add_argument("--send-telegram", action="store_true", help="Send results using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID_VAS / TELEGRAM_CHAT_ID_SER")
-    parser.add_argument("--once", action="store_true", help="Refresh once, process current cache, and exit")
+    parser.add_argument("--once", action="store_true", help="Refresh once, process current cache, run one history scan, and exit")
     return parser
 
 
@@ -431,6 +482,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("refresh-seconds/lookback-hours must be positive and settle-seconds non-negative")
     if args.update_timeout_seconds < 0 or args.startup_grace_seconds < 0:
         parser.error("update-timeout-seconds/startup-grace-seconds cannot be negative")
+    if args.model_rebuild_interval_hours < 0 or args.history_timeout_seconds < 0:
+        parser.error("model-rebuild-interval-hours/history-timeout-seconds cannot be negative")
+    history_options = (args.history_script, args.history_analysis_dir, args.bid_root, args.ask_root)
+    if any(history_options) and not all(history_options):
+        parser.error("--history-script, --history-analysis-dir, --bid-root and --ask-root must be provided together")
 
     env_file = args.env_file.resolve()
     if load_env_file(env_file):
@@ -458,6 +514,9 @@ def main(argv: list[str] | None = None) -> int:
 
     while True:
         cycle_started = time.monotonic()
+        # A previous cycle may have rebuilt Stage E after adding a completed
+        # XAUUSD reaction. Reload before scoring the next live release.
+        model = load_model(model_path)
         refresh_info: dict[str, Any]
         try:
             refresh_info = run_updater(
@@ -489,6 +548,27 @@ def main(argv: list[str] | None = None) -> int:
             startup_grace_seconds=args.startup_grace_seconds,
             once=args.once,
         )
+        # Preserve the event-time prediction first. The reaction history is
+        # generated only after this cycle's Telegram/dry-run decision, so a
+        # release cannot train the model before its own first live signal.
+        if args.history_script:
+            try:
+                history_result = run_history_updater(
+                    args.history_script.resolve(),
+                    cache_path,
+                    model_path,
+                    args.history_analysis_dir.resolve(),
+                    args.bid_root.resolve(),
+                    args.ask_root.resolve(),
+                    args.history_output_dir.resolve(),
+                    model_path.parent,
+                    args.model_rebuild_interval_hours,
+                    args.history_timeout_seconds,
+                )
+                LOG.info("Live history update finished: %s", history_result["finished_utc"])
+            except Exception as exc:
+                LOG.exception("Live reaction-history update failed; calendar and Telegram loop will continue: %s", exc)
+
         if args.once:
             LOG.info("One-shot run complete; release groups emitted: %d", emitted)
             return 0
