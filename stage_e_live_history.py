@@ -343,10 +343,15 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         raise FileNotFoundError(f"Historical event_reactions.csv not found: {historical_path}") from exc
     historical_signature = f"{historical_stat.st_mtime_ns}:{historical_stat.st_size}"
+    previous_historical_signature = clean(state.get("historical_source_signature"))
+    historical_source_changed = bool(
+        previous_historical_signature
+        and previous_historical_signature != historical_signature
+    )
     merge_needed = (
         bool(new_rows)
         or not merged_path.is_file()
-        or state.get("historical_source_signature") != historical_signature
+        or previous_historical_signature != historical_signature
     )
     if merge_needed:
         merged_info = merge_training_rows(
@@ -365,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     due = last_build_dt is None or (
         now - last_build_dt.astimezone(UTC)
     ).total_seconds() >= args.rebuild_interval_hours * 3600
-    pending_rebuild = bool(state.get("pending_model_rebuild")) or bool(new_rows)
+    pending_rebuild = bool(state.get("pending_model_rebuild")) or bool(new_rows) or historical_source_changed
     rebuilt = False
     if pending_rebuild and due:
         # Import lazily: the updater can collect and archive even if optional
