@@ -9,6 +9,11 @@ on:
       - "tradingview_live_update.py"
       - "tradingview_actual_probe.py"
       - "stage_e_live_runner.py"
+      - "refresh_forexfactory_saved_html.py"
+      - "tools/forexfactory_historical/src/forexfactory/providers/saved_html.py"
+      - "tools/forexfactory_historical/src/forexfactory/incremental.py"
+      - "tools/forexfactory_historical/src/forexfactory/csv_util.py"
+      - "tests/test_forexfactory_saved_html_import.py"
       - "stage_e_live_history.py"
       - "multi_event_reaction_analyzer.py"
       - "tests/test_stage_e_live_history.py"
@@ -22,6 +27,11 @@ on:
       - "tradingview_live_update.py"
       - "tradingview_actual_probe.py"
       - "stage_e_live_runner.py"
+      - "refresh_forexfactory_saved_html.py"
+      - "tools/forexfactory_historical/src/forexfactory/providers/saved_html.py"
+      - "tools/forexfactory_historical/src/forexfactory/incremental.py"
+      - "tools/forexfactory_historical/src/forexfactory/csv_util.py"
+      - "tests/test_forexfactory_saved_html_import.py"
       - "stage_e_live_history.py"
       - "multi_event_reaction_analyzer.py"
       - "tests/test_stage_e_live_history.py"
@@ -36,7 +46,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install -r requirements.txt -r tools/forexfactory_historical/requirements.txt
       - name: Compile collector and bridge
-        run: python -m py_compile tradingview_actual_probe.py tradingview_ff_numeric_bridge.py tradingview_live_update.py stage_e_live_runner.py stage_e_live_history.py multi_event_reaction_analyzer.py
-      - name: Run bridge and live-history unit tests
-        run: python -m unittest tests.test_tradingview_ff_numeric_bridge tests.test_stage_e_live_history -v
+        run: python -m py_compile tradingview_actual_probe.py tradingview_ff_numeric_bridge.py tradingview_live_update.py stage_e_live_runner.py stage_e_live_history.py multi_event_reaction_analyzer.py refresh_forexfactory_saved_html.py tools/forexfactory_historical/src/forexfactory/providers/saved_html.py tools/forexfactory_historical/src/forexfactory/incremental.py tools/forexfactory_historical/src/forexfactory/csv_util.py
+      - name: Run bridge, HTML-import and live-history unit tests
+        run: python -m unittest tests.test_tradingview_ff_numeric_bridge tests.test_stage_e_live_history tests.test_forexfactory_saved_html_import -v
