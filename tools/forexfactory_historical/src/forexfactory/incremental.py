@@ -50,6 +50,9 @@ def scrape_incremental(
         keep = {currency.upper() for currency in keep_currencies}
         df_new = df_new[df_new["currency"].fillna("").astype(str).str.upper().isin(keep)]
 
-    merged_df = merge_new_data(existing_df, df_new)
+    # Saved weekly HTML is a fresh calendar snapshot: update non-empty
+    # source values on matching events. Other providers retain legacy behavior.
+    refresh_values = getattr(provider, "name", "") == "saved-html"
+    merged_df = merge_new_data(existing_df, df_new, refresh_values=refresh_values)
     write_data_to_csv(merged_df, output_csv)
     logger.info("Done. Added/updated %s provider rows.", max(len(merged_df) - len(existing_df), 0))
