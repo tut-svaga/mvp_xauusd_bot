@@ -17,6 +17,7 @@ import csv
 import json
 import logging
 import os
+import re
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,7 +32,6 @@ from tradingview_ff_numeric_bridge import (
     parse_datetime,
     read_ff_cache,
 )
-from stage_e_all_report_forecast import build_lookup, load_model, norm_name
 
 
 UTC = timezone.utc
@@ -99,6 +99,27 @@ def event_key(row: dict[str, Any]) -> str:
     ))
 
 
+def normalized_profile_name(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "", clean(value).casefold())
+
+
+def load_trained_keys(model_path: Path) -> set[tuple[str, str]]:
+    if not model_path.is_file():
+        raise FileNotFoundError(f"Stage E model not found: {model_path}")
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    if model.get("model_type") != "stage_e_all_report_weighted_historical_xauusd":
+        raise ValueError(f"Not a Stage E all-report model: {model_path}")
+    keys: set[tuple[str, str]] = set()
+    for profile in model.get("reports", {}).values():
+        currency = clean(profile.get("currency")).upper()
+        names = profile.get("event_names") or [profile.get("report", "")]
+        for name in names:
+            key = (currency, normalized_profile_name(name))
+            if currency and key[1]:
+                keys.add(key)
+    return keys
+
+
 def fetch_rows(
     ff_cache: Path,
     days_back: int,
@@ -108,15 +129,14 @@ def fetch_rows(
     model_path: Path,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     catalog, rows_by_key, ff_count = read_ff_cache(ff_cache)
-    model = load_model(model_path)
-    trained_lookup = build_lookup(model)
+    trained_lookup = load_trained_keys(model_path)
     catalog = [
         item for item in catalog
-        if (item["currency"], norm_name(item["ff_event"])) in trained_lookup
+        if (item["currency"], normalized_profile_name(item["ff_event"])) in trained_lookup
     ]
     rows_by_key = {
         key: rows for key, rows in rows_by_key.items()
-        if (key[0], norm_name(key[1])) in trained_lookup
+        if (key[0], normalized_profile_name(key[1])) in trained_lookup
     }
     by_currency: dict[str, list[dict[str, Any]]] = {}
     for item in catalog:
