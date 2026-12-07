@@ -109,15 +109,16 @@ def load_trained_keys(model_path: Path) -> set[tuple[str, str]]:
     model = json.loads(model_path.read_text(encoding="utf-8"))
     if model.get("model_type") != "stage_e_all_report_weighted_historical_xauusd":
         raise ValueError(f"Not a Stage E all-report model: {model_path}")
-    keys: set[tuple[str, str]] = set()
-    for profile in model.get("reports", {}).values():
+    candidates: dict[tuple[str, str], set[str]] = {}
+    for report_id, profile in model.get("reports", {}).items():
         currency = clean(profile.get("currency")).upper()
         names = profile.get("event_names") or [profile.get("report", "")]
         for name in names:
             key = (currency, normalized_profile_name(name))
             if currency and key[1]:
-                keys.add(key)
-    return keys
+                candidates.setdefault(key, set()).add(clean(report_id))
+    # Match Stage E build_lookup: ambiguous currency/name aliases are excluded.
+    return {key for key, report_ids in candidates.items() if len(report_ids) == 1}
 
 
 def fetch_rows(
