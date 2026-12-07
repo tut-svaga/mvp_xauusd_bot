@@ -84,9 +84,12 @@ def normalize_title(value: Any) -> str:
         (r"\bjobless claims\b", "unemployment claims"),
         (r"\bfed funds rate\b", "federal funds rate"),
         (r"\bbusiness\s+nz\b", "businessnz"),
-        (r"\byear[\s-]+over[\s-]+year\b", "y/y"),
-        (r"\bmonth[\s-]+over[\s-]+month\b", "m/m"),
-        (r"\bquarter[\s-]+over[\s-]+quarter\b", "q/q"),
+        (r"\byear[\s-]+(?:over|on)[\s-]+year\b", "y/y"),
+        (r"\bmonth[\s-]+(?:over|on)[\s-]+month\b", "m/m"),
+        (r"\bquarter[\s-]+(?:over|on)[\s-]+quarter\b", "q/q"),
+        (r"\byoy\b", "y/y"),
+        (r"\bmom\b", "m/m"),
+        (r"\bqoq\b", "q/q"),
         (r"\b(\d+)[\s-]*year\b", r"\1-y"),
     )
     for pattern, replacement in replacements:
