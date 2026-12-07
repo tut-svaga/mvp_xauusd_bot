@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tradingview_live_update import merge_and_persist
+from tradingview_live_update import load_trained_keys, merge_and_persist
 
 from tradingview_ff_numeric_bridge import (
     best_catalog_match,
@@ -180,6 +180,33 @@ class DurableLiveArchiveTests(unittest.TestCase):
                 })
             result = merge_and_persist(rows, cache, archive, observations)
             self.assertEqual(result["archive_events"], 2)
+
+
+class TrainedProfileFilterTests(unittest.TestCase):
+    def test_ambiguous_model_aliases_are_not_added_to_live_registry(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "stage_e_model.json"
+            path.write_text(
+                __import__("json").dumps({
+                    "model_type": "stage_e_all_report_weighted_historical_xauusd",
+                    "reports": {
+                        "inflation/cpi_y_y__usd": {
+                            "currency": "USD", "event_names": ["CPI y/y"]
+                        },
+                        "inflation/other_cpi__usd": {
+                            "currency": "USD", "event_names": ["CPI y/y"]
+                        },
+                        "inflation/core_cpi_y_y__usd": {
+                            "currency": "USD", "event_names": ["Core CPI y/y"]
+                        },
+                    },
+                }),
+                encoding="utf-8",
+            )
+            keys = load_trained_keys(path)
+
+        self.assertNotIn(("USD", "cpiyy"), keys)
+        self.assertIn(("USD", "corecpiyy"), keys)
 
 
 if __name__ == "__main__":
