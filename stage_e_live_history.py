@@ -308,11 +308,28 @@ def main(argv: list[str] | None = None) -> int:
             key=lambda row: (clean(row.get("scheduled_datetime_utc")), clean(row.get("report_id"))),
         ))
 
-    merged_info = merge_training_rows(
-        args.analysis_dir.resolve() / "event_reactions.csv",
-        read_csv_rows(live_reactions_path),
-        merged_path,
+    historical_path = args.analysis_dir.resolve() / "event_reactions.csv"
+    try:
+        historical_stat = historical_path.stat()
+    except OSError as exc:
+        raise FileNotFoundError(f"Historical event_reactions.csv not found: {historical_path}") from exc
+    historical_signature = f"{historical_stat.st_mtime_ns}:{historical_stat.st_size}"
+    merge_needed = (
+        bool(new_rows)
+        or not merged_path.is_file()
+        or state.get("historical_source_signature") != historical_signature
     )
+    if merge_needed:
+        merged_info = merge_training_rows(
+            historical_path,
+            read_csv_rows(live_reactions_path),
+            merged_path,
+        )
+        state["historical_source_signature"] = historical_signature
+        state["last_merge_info"] = merged_info
+    else:
+        merged_info = dict(state.get("last_merge_info") or {})
+        merged_info["merge_skipped_unchanged"] = True
 
     last_build = clean(state.get("last_model_rebuild_utc"))
     last_build_dt = parse_datetime_value(last_build) if last_build else None
