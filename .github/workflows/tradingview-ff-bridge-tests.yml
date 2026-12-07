@@ -1,4 +1,4 @@
-name: TradingView FF numeric bridge tests
+name: Stage E TradingView live adapter and bridge tests
 
 on:
   push:
