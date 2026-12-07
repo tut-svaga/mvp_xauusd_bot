@@ -38,7 +38,7 @@ The signal for a release is generated before its own post-release XAUUSD reactio
 | `artifacts/stage_e/live_history/live_history_summary.json` | Completed / pending reaction counts and model-rebuild status |
 | `artifacts/stage_e/live_history/live_history_state.json` | Last rebuild time and pending-rebuild state |
 
-The raw event archive and observation log are separate from the calculated reaction archive. A later correction to Actual / Forecast updates the corresponding event's training row without creating a second observation for the same release. The append-only observation log preserves what values were previously seen.
+The raw event archive and observation log are separate from the calculated reaction archive. A later correction to Actual / Forecast updates the corresponding training row without creating a duplicate row for the same release. Each first observation and each value revision is separately retained in the append-only observation log.
 
 ## Install / update
 
