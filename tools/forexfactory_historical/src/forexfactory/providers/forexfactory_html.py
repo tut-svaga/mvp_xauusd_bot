@@ -205,7 +205,7 @@ def _extract_calendar_component_events(html: str) -> list[dict]:
 
 def _calendar_timezone(html: str, fallback: str) -> str:
     match = re.search(
-        r"\btimezone_name\s*:\s*['\\"]([^'\\"]+)['\\"]",
+        r"""\btimezone_name\s*:\s*['"]([^'"]+)['"]""",
         html,
     )
     return match.group(1).strip() if match else fallback
