@@ -80,11 +80,11 @@ class ForexFactoryCatalogTests(unittest.TestCase):
             "DateTime,Currency,Impact,Event,Actual,Forecast,Previous\n"
             "2026-12-01T15:30:00+00:00,USD,High,CPI y/y,,2.9%,2.6%\n"
             "2026-12-01T15:30:00+00:00,USD,High,Core CPI y/y,2.8%,2.9%,2.7%\n"
-            "2026-12-02T15:00:00+00:00,USD,High,FOMC Member Speaks,,,,\n"
-            "2026-12-03T15:00:00+00:00,USD,High,FOMC Meeting,,,,\n"
+            "2026-12-02T15:00:00+00:00,USD,High,FOMC Member Speaks,,,\n"
+            "2026-12-03T15:00:00+00:00,USD,High,FOMC Meeting,,,\n"
             "2026-12-04T17:00:00+00:00,USD,Low,30-y Bond Auction,5.44|2.4,,\n"
             "2026-12-05T15:45:00+00:00,CAD,High,Overnight Rate,2.75%,2.50%,2.50%\n"
-            "2026-12-06T15:30:00+00:00,USD,Low,Unpriced Event,,,,\n"
+            "2026-12-06T15:30:00+00:00,USD,Low,Unpriced Event,,,\n"
         )
         with tempfile.TemporaryDirectory() as temp_dir:
             path = Path(temp_dir) / "ff.csv"
