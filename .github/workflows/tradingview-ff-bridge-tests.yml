@@ -9,13 +9,13 @@ on:
       - "tradingview_live_update.py"
       - "tradingview_actual_probe.py"
       - "tests/test_tradingview_ff_numeric_bridge.py"
-      - "tests/test_tradingview_ff_numeric_bridge.py"
       - ".github/workflows/tradingview-ff-bridge-tests.yml"
   pull_request:
     branches:
       - tradingview-actual-probe
     paths:
       - "tradingview_ff_numeric_bridge.py"
+      - "tradingview_live_update.py"
       - "tradingview_actual_probe.py"
       - "tests/test_tradingview_ff_numeric_bridge.py"
       - ".github/workflows/tradingview-ff-bridge-tests.yml"
