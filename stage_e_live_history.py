@@ -87,6 +87,7 @@ def load_model_profiles(model_path: Path) -> tuple[dict[tuple[str, str], dict[st
                     "report_id": clean(report_id),
                     "report": clean(profile.get("report")) or clean(name),
                     "source_file": source_file,
+                    "currency": currency,
                 })
     unique = {key: values[0] for key, values in candidates.items() if len({x["report_id"] for x in values}) == 1}
     return unique, len(candidates) - len(unique)
@@ -138,13 +139,25 @@ def live_events_from_cache(
         raise FileNotFoundError(f"TradingView live cache not found: {cache_path}")
     rows = read_csv_rows(cache_path)
     events: list[Event] = []
+    profiles_by_id = {
+        profile["report_id"]: profile
+        for profile in profiles.values()
+    }
     skipped = {"unmatched_profile": 0, "invalid_time": 0, "non_scalar_actual_forecast": 0, "low_confidence": 0}
     for row in rows:
         if clean(row.get("MatchStatus")) != "high_confidence":
             skipped["low_confidence"] += 1
             continue
         currency = clean(row.get("Currency")).upper()
-        profile = profiles.get((currency, normalized_name(row.get("Event"))))
+        explicit_report_id = clean(row.get("ReportID"))
+        if explicit_report_id:
+            profile = profiles_by_id.get(explicit_report_id)
+            if profile is not None and profile["currency"] != currency:
+                profile = None
+        else:
+            # Backward compatibility for live-cache files created before
+            # ReportID / SourceFile were added to the calendar schema.
+            profile = profiles.get((currency, normalized_name(row.get("Event"))))
         if profile is None:
             skipped["unmatched_profile"] += 1
             continue
@@ -161,7 +174,7 @@ def live_events_from_cache(
         event = Event(
             report_id=profile["report_id"],
             report_name=profile["report"],
-            relative_file=profile["source_file"],
+            relative_file=clean(row.get("SourceFile")) or profile["source_file"],
             currency=currency,
             impact=clean(row.get("Impact")),
             scheduled_utc=scheduled,
