@@ -7,6 +7,10 @@ $ProjectRoot = $PSScriptRoot
 $Runner = Join-Path $ProjectRoot "stage_e_live_runner.py"
 $Model = Join-Path $ProjectRoot "artifacts\stage_e\stage_e_model.json"
 $Cache = Join-Path $ProjectRoot "data\tradingview_live_cache.csv"
+$FfCache = Join-Path $ProjectRoot "data\forex_factory_cache.csv"
+$FfHtml = Join-Path $ProjectRoot "data\forexfactory_calendar_saved.htm"
+$FfHtmlImporter = Join-Path $ProjectRoot "refresh_forexfactory_saved_html.py"
+$FfHtmlImportState = Join-Path $ProjectRoot "data\forexfactory_html_import_state.json"
 $Updater = Join-Path $ProjectRoot "tradingview_live_update.py"
 $HistoryScript = Join-Path $ProjectRoot "stage_e_live_history.py"
 $HistoricalAnalysis = Join-Path $ProjectRoot "artifacts\new_discovery\analysis"
@@ -18,9 +22,12 @@ $Output = Join-Path $ProjectRoot "artifacts\stage_e\live_tradingview"
 $State = Join-Path $ProjectRoot "artifacts\stage_e\live_tradingview_state.json"
 $EnvFile = Join-Path $ProjectRoot ".env"
 
+Write-Host "Weekly Forex Factory HTML input: $FfHtml"
+Write-Host "Replace this file with the newly saved weekly calendar; the runner imports changes automatically."
+
 foreach ($Required in @(
     $Runner, $Model, $Updater, $HistoryScript,
-    (Join-Path $ProjectRoot "data\forex_factory_cache.csv"),
+    $FfCache, $FfHtmlImporter,
     (Join-Path $HistoricalAnalysis "event_reactions.csv"),
     $BidRoot, $AskRoot
 )) {
@@ -35,6 +42,10 @@ try {
         "-3", $Runner,
         "--model", $Model,
         "--cache", $Cache,
+        "--ff-cache", $FfCache,
+        "--ff-html-input", $FfHtml,
+        "--ff-html-import-script", $FfHtmlImporter,
+        "--ff-html-import-state", $FfHtmlImportState,
         "--update-script", $Updater,
         "--scraper-dir", $ProjectRoot,
         "--history-script", $HistoryScript,
