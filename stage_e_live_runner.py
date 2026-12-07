@@ -101,7 +101,7 @@ def run_updater(
     timeout_seconds: float,
 ) -> dict[str, Any]:
     if not update_script.is_file():
-        raise FileNotFoundError(f"Forex Factory update.py not found: {update_script}")
+        raise FileNotFoundError(f"Calendar updater not found: {update_script}")
     started = datetime.now(UTC)
     before = file_snapshot(cache_path)
     command = [
@@ -112,7 +112,7 @@ def run_updater(
         "--timezone",
         timezone_name,
     ]
-    LOG.info("Refreshing Forex Factory cache: %s", cache_path)
+    LOG.info("Refreshing live economic calendar cache: %s", cache_path)
     completed = subprocess.run(
         command,
         cwd=scraper_dir,
@@ -131,7 +131,7 @@ def run_updater(
         "cache_after": after,
     }
     if completed.returncode != 0:
-        raise RuntimeError(f"Forex Factory update.py exited with code {completed.returncode}")
+        raise RuntimeError(f"Calendar updater exited with code {completed.returncode}")
     LOG.info(
         "Calendar refresh completed in %.1f ms; cache size=%s bytes",
         result["duration_ms"],
@@ -445,7 +445,7 @@ def process_cache(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Fast local Forex Factory -> Stage E -> local report/Telegram runner."
+        description="TradingView live calendar -> Stage E -> reaction archive -> Telegram runner."
     )
     parser.add_argument("--model", required=True, type=Path, help="Path to artifacts/stage_e/stage_e_model.json")
     parser.add_argument("--cache", type=Path, help="Path to forex_factory_cache.csv")
@@ -491,6 +491,16 @@ def main(argv: list[str] | None = None) -> int:
     env_file = args.env_file.resolve()
     if load_env_file(env_file):
         LOG.info("Loaded local environment settings from %s", env_file)
+    if args.send_telegram:
+        token_ready = bool(os.getenv("TELEGRAM_BOT_TOKEN", "").strip())
+        chat_ready = any(os.getenv(key, "").strip() for key in (
+            "TELEGRAM_CHAT_ID_VAS", "TELEGRAM_CHAT_ID_SER"
+        ))
+        if not token_ready or not chat_ready:
+            parser.error(
+                "--send-telegram requires TELEGRAM_BOT_TOKEN and at least one of "
+                "TELEGRAM_CHAT_ID_VAS / TELEGRAM_CHAT_ID_SER in .env or the environment"
+            )
 
     model_path = args.model.resolve()
     model = load_model(model_path)
