@@ -31,6 +31,8 @@ from tradingview_ff_numeric_bridge import (
     parse_datetime,
     read_ff_cache,
 )
+from stage_e_all_report_forecast import build_lookup, load_model, norm_name
+
 
 UTC = timezone.utc
 LOG = logging.getLogger("tradingview_live_update")
@@ -99,8 +101,19 @@ def fetch_rows(
     days_forward: int,
     timeout: float,
     schedule_window_minutes: int,
+    model_path: Path,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     catalog, rows_by_key, ff_count = read_ff_cache(ff_cache)
+    model = load_model(model_path)
+    trained_lookup = build_lookup(model)
+    catalog = [
+        item for item in catalog
+        if (item["currency"], norm_name(item["ff_event"])) in trained_lookup
+    ]
+    rows_by_key = {
+        key: rows for key, rows in rows_by_key.items()
+        if (key[0], norm_name(key[1])) in trained_lookup
+    }
     by_currency: dict[str, list[dict[str, Any]]] = {}
     for item in catalog:
         by_currency.setdefault(item["currency"], []).append(item)
@@ -256,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cache", required=True, type=Path, help="Dedicated Stage E-compatible cache CSV")
     parser.add_argument("--timezone", default="Europe/Chisinau", help="Accepted for compatibility; timestamps stay UTC")
     parser.add_argument("--ff-cache", type=Path, default=Path("data/forex_factory_cache.csv"))
+    parser.add_argument("--model", type=Path, default=Path("artifacts/stage_e/stage_e_model.json"))
     parser.add_argument("--archive", type=Path, default=None, help="Durable release archive CSV; defaults beside --cache")
     parser.add_argument("--observation-log", type=Path, default=None, help="Append-only value change log")
     parser.add_argument("--days-back", type=int, default=2)
@@ -281,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         incoming, meta = fetch_rows(
             ff_cache, args.days_back, args.days_forward, args.timeout,
-            args.schedule_window_minutes,
+            args.schedule_window_minutes, args.model.resolve(),
         )
         persisted = merge_and_persist(incoming, cache, archive, observations)
         summary = {
@@ -290,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             "archive": str(archive),
             "observation_log": str(observations),
             "ff_mapping_cache": str(ff_cache),
+            "stage_e_model": str(args.model.resolve()),
             **meta,
             **persisted,
             "note": "Only high-confidence title matches are admitted. TradingView supplies Actual first; a same-event Forex Factory row within the configured time window may fill missing Actual and supplies Forecast/Previous first. Values remain raw strings. Observation timestamps record local detection, not provider publication time.",
