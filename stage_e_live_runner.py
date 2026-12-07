@@ -93,10 +93,46 @@ def file_snapshot(path: Path) -> dict[str, Any]:
         return {"exists": False, "size_bytes": None, "mtime_utc": None}
 
 
+def run_saved_html_import(
+    import_script: Path,
+    html_path: Path,
+    ff_cache_path: Path,
+    state_path: Path,
+    timezone_name: str,
+    timeout_seconds: float,
+) -> dict[str, Any]:
+    if not import_script.is_file():
+        raise FileNotFoundError(f"Forex Factory saved-HTML importer not found: {import_script}")
+    command = [
+        sys.executable, str(import_script),
+        "--html", str(html_path),
+        "--cache", str(ff_cache_path),
+        "--state", str(state_path),
+        "--timezone", timezone_name,
+    ]
+    started = datetime.now(UTC)
+    completed = subprocess.run(
+        command,
+        cwd=import_script.parent,
+        check=False,
+        timeout=timeout_seconds if timeout_seconds > 0 else None,
+    )
+    result = {
+        "command": command,
+        "started_utc": started.isoformat(),
+        "finished_utc": datetime.now(UTC).isoformat(),
+        "return_code": completed.returncode,
+    }
+    if completed.returncode != 0:
+        raise RuntimeError(f"Forex Factory saved-HTML import exited with code {completed.returncode}")
+    return result
+
+
 def run_updater(
     update_script: Path,
     scraper_dir: Path,
     cache_path: Path,
+    ff_cache_path: Path,
     timezone_name: str,
     timeout_seconds: float,
 ) -> dict[str, Any]:
@@ -109,6 +145,8 @@ def run_updater(
         str(update_script),
         "--cache",
         str(cache_path),
+        "--ff-cache",
+        str(ff_cache_path),
         "--timezone",
         timezone_name,
     ]
@@ -448,8 +486,14 @@ def build_parser() -> argparse.ArgumentParser:
         description="TradingView live calendar -> Stage E -> reaction archive -> Telegram runner."
     )
     parser.add_argument("--model", required=True, type=Path, help="Path to artifacts/stage_e/stage_e_model.json")
-    parser.add_argument("--cache", type=Path, help="Path to forex_factory_cache.csv")
-    parser.add_argument("--update-script", type=Path, help="Existing update.py wrapper")
+    parser.add_argument("--cache", type=Path, help="Path to the durable TradingView live-event cache")
+    parser.add_argument("--ff-cache", type=Path, default=Path("data/forex_factory_cache.csv"),
+                        help="Forex Factory CSV cache refreshed from the saved weekly HTML")
+    parser.add_argument("--ff-html-input", type=Path, default=Path("data/forexfactory_calendar_saved.htm"),
+                        help="User-saved weekly Forex Factory calendar HTML; replace it when the next week is available")
+    parser.add_argument("--ff-html-import-script", type=Path, default=Path("refresh_forexfactory_saved_html.py"))
+    parser.add_argument("--ff-html-import-state", type=Path, default=Path("data/forexfactory_html_import_state.json"))
+    parser.add_argument("--update-script", type=Path, help="TradingView live calendar updater")
     parser.add_argument("--check-profile", nargs=2, metavar=("CURRENCY", "EVENT"),
                         help="Check whether a report has an exact Stage E profile and eligible weights; exits without updating the calendar.")
     parser.add_argument("--scraper-dir", type=Path, default=None, help="Working directory for update.py; defaults to update.py parent")
@@ -511,19 +555,59 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--cache and --update-script are required unless --check-profile is used")
 
     cache_path = args.cache.resolve()
+    ff_cache_path = args.ff_cache.resolve()
+    ff_html_input = args.ff_html_input.resolve()
+    ff_html_import_script = args.ff_html_import_script.resolve()
+    ff_html_import_state = args.ff_html_import_state.resolve()
     update_script = args.update_script.resolve()
     scraper_dir = (args.scraper_dir or update_script.parent).resolve()
     output_dir = args.output_dir.resolve()
     state_path = args.state.resolve()
 
     LOG.info("Loaded Stage E model: %d report series", len(model.get("reports", {})))
-    LOG.info("Cache: %s", cache_path)
+    LOG.info("TradingView live cache: %s", cache_path)
+    LOG.info("Forex Factory CSV cache: %s", ff_cache_path)
+    LOG.info("Weekly Forex Factory HTML input: %s", ff_html_input)
     LOG.info("Updater: %s", update_script)
     LOG.info("Refresh target interval: %.1f seconds; debounce: %.1f seconds",
              args.refresh_seconds, args.settle_seconds)
 
+    last_ff_html_snapshot: dict[str, Any] | None = None
+    missing_ff_html_logged = False
+
     while True:
         cycle_started = time.monotonic()
+
+        # A weekly HTML file is a manual input, but its ingestion is automatic:
+        # import it once when its size/mtime changes, then keep using the merged
+        # CSV. If parsing fails, the last valid CSV remains available to the TV
+        # updater and Telegram loop.
+        current_ff_html_snapshot = file_snapshot(ff_html_input)
+        if current_ff_html_snapshot != last_ff_html_snapshot:
+            last_ff_html_snapshot = current_ff_html_snapshot
+            if current_ff_html_snapshot.get("exists"):
+                try:
+                    import_result = run_saved_html_import(
+                        ff_html_import_script,
+                        ff_html_input,
+                        ff_cache_path,
+                        ff_html_import_state,
+                        args.timezone,
+                        args.update_timeout_seconds,
+                    )
+                    LOG.info("Forex Factory weekly HTML import checked: %s", import_result["finished_utc"])
+                except Exception as exc:
+                    LOG.exception(
+                        "Forex Factory HTML import failed; continuing with the last valid CSV cache: %s",
+                        exc,
+                    )
+            elif not missing_ff_html_logged:
+                LOG.info(
+                    "Weekly Forex Factory HTML not found yet (%s); the existing CSV cache will be used.",
+                    ff_html_input,
+                )
+                missing_ff_html_logged = True
+
         # A previous cycle may have rebuilt Stage E after adding a completed
         # XAUUSD reaction. Reload before scoring the next live release.
         model = load_model(model_path)
@@ -533,6 +617,7 @@ def main(argv: list[str] | None = None) -> int:
                 update_script,
                 scraper_dir,
                 cache_path,
+                ff_cache_path,
                 args.timezone,
                 args.update_timeout_seconds,
             )
