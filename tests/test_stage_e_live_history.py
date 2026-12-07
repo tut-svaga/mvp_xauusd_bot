@@ -83,6 +83,43 @@ class LiveProfileMappingTests(unittest.TestCase):
         self.assertEqual(counts["eligible_events"], 1)
 
 
+    def test_persisted_report_id_is_preferred_over_event_alias_guessing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Path(temp) / "live.csv"
+            with cache.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=[
+                    "DateTime", "Currency", "Event", "Actual", "Forecast",
+                    "Previous", "Impact", "MatchStatus", "ReportID", "SourceFile",
+                ])
+                writer.writeheader()
+                writer.writerow({
+                    "DateTime": "2026-12-07T13:30:00+00:00",
+                    "Currency": "USD",
+                    "Event": "Consumer Price Index year-over-year",
+                    "Actual": "2.8%",
+                    "Forecast": "2.9%",
+                    "Previous": "2.7%",
+                    "Impact": "High",
+                    "MatchStatus": "high_confidence",
+                    "ReportID": "inflation/cpi_y_y__usd",
+                    "SourceFile": "inflation/cpi_y_y.csv",
+                })
+            profiles = {
+                ("USD", "cpiyy"): {
+                    "report_id": "inflation/cpi_y_y__usd",
+                    "report": "CPI y/y",
+                    "source_file": "inflation/cpi_y_y.csv",
+                    "currency": "USD",
+                }
+            }
+            events, counts = live_events_from_cache(cache, profiles)
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].report_id, "inflation/cpi_y_y__usd")
+        self.assertEqual(events[0].relative_file, "inflation/cpi_y_y.csv")
+        self.assertEqual(counts["eligible_events"], 1)
+
+
 class LiveReactionCalculationTests(unittest.TestCase):
     def test_m1_five_and_fifteen_minute_reactions_use_bid_ask(self):
         with tempfile.TemporaryDirectory() as temp:
