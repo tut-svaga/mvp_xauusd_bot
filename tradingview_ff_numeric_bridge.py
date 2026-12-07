@@ -33,7 +33,7 @@ NUMERIC_RE = re.compile(
 # These are event formats, not quantitative releases. Bond/treasury auctions
 # are deliberately NOT excluded: their yield/bid-cover results are numeric.
 NON_NUMERIC_EVENT_RE = re.compile(
-    r"\b(speaks?|speech|testimony|press conference|meeting|minutes|statement|"
+    r"\b(speaks?|speech|testimony|press conference|meetings?|minutes?|statement|"
     r"holiday|conference call)\b",
     re.IGNORECASE,
 )
